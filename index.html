@@ -957,6 +957,22 @@
       return 'รับแล้ว';
     }
 
+    function updateCartBarOnly() {
+      const cartBar = document.getElementById('cartBar');
+      if (!cartBar) return;
+
+      const cartCount = state.cart.reduce((s, i) => s + Number(i.qty || 0), 0);
+      if (state.view === 'customer' && state.customerTab === 'menu' && cartCount > 0) {
+        cartBar.classList.remove('hidden');
+        const pill = document.getElementById('cartCountPill');
+        const totalEl = document.getElementById('cartTotalText');
+        if (pill) pill.textContent = `${cartCount} รายการ`;
+        if (totalEl) totalEl.textContent = formatBath(getCartTotal());
+      } else {
+        cartBar.classList.add('hidden');
+      }
+    }
+
     function renderAll() {
       if (!staffUnlocked && (state.view === 'staff' || state.view === 'settings')) {
         state.view = 'customer';
@@ -1006,6 +1022,7 @@
       const main = document.getElementById('mainContent');
       if (state.view === 'customer') {
         main.innerHTML = renderCustomerView();
+        updateCartBarOnly();
         checkReadyAlertForCustomer();
       } else if (state.view === 'staff') {
         document.getElementById('cartBar').classList.add('hidden');
@@ -1031,16 +1048,6 @@
       const myOrders = getMyOrdersOnly();
       const activeMyOrders = myOrders.filter(o => o.status !== 'picked_up');
       const readyMyOrders = activeMyOrders.filter(o => !o.isLocalPending && o.status === 'ready');
-
-      const cartCount = state.cart.reduce((s, i) => s + i.qty, 0);
-      const cartBar = document.getElementById('cartBar');
-      if (state.customerTab === 'menu' && cartCount > 0) {
-        cartBar.classList.remove('hidden');
-        document.getElementById('cartCountPill').textContent = `${cartCount} รายการ`;
-        document.getElementById('cartTotalText').textContent = formatBath(getCartTotal());
-      } else {
-        cartBar.classList.add('hidden');
-      }
 
       const categories = ['ทั้งหมด', 'แนะนำ/ขายดี', ...state.categories];
       const filteredMenu = state.selectedCategory === 'ทั้งหมด'
@@ -1339,6 +1346,18 @@
       renderOptionChoices();
     }
 
+    function buildCartOptionKey(menuId, spicy, addons, note) {
+      const normalizedAddons = [...(Array.isArray(addons) ? addons : [])]
+        .map(a => String(a || '').trim())
+        .sort();
+      return JSON.stringify({
+        menuId: String(menuId || ''),
+        spicy: String(spicy || ''),
+        addons: normalizedAddons,
+        note: String(note || '').trim()
+      });
+    }
+
     function confirmAddItem() {
       if (!modalItem) return;
       const addonSum = modalAddons.reduce((acc, lbl) => {
@@ -1347,22 +1366,38 @@
       }, 0);
       const unitPrice = Number(modalItem.price || 0) + addonSum;
       const note = document.getElementById('optNote').value.trim();
+      const itemName = modalItem.name;
+      const itemId = modalItem.id;
+      const optionKey = buildCartOptionKey(itemId, modalSpicy, modalAddons, note);
 
-      state.cart.push({
-        cartId: 'c_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-        menuId: modalItem.id,
-        name: modalItem.name,
-        qty: modalQty,
-        price: unitPrice,
-        spicy: modalSpicy,
-        addons: [...modalAddons],
-        note
+      document.getElementById('optionModal').classList.add('hidden');
+      modalItem = null;
+      showToast(`เพิ่ม "${itemName}" ลงตะกร้าแล้ว`);
+
+      const existingIndex = state.cart.findIndex(c => {
+        const cKey = c.optionKey || buildCartOptionKey(c.menuId, c.spicy, c.addons, c.note);
+        return cKey === optionKey;
       });
 
-      saveState();
-      closeOptionModal();
-      showToast(`เพิ่ม "${modalItem.name}" ลงตะกร้าแล้ว`);
-      renderAll();
+      if (existingIndex !== -1) {
+        state.cart[existingIndex].optionKey = optionKey;
+        state.cart[existingIndex].qty = Number(state.cart[existingIndex].qty || 0) + Number(modalQty || 1);
+      } else {
+        state.cart.push({
+          cartId: 'c_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          optionKey,
+          menuId: itemId,
+          name: itemName,
+          qty: modalQty,
+          price: unitPrice,
+          spicy: modalSpicy,
+          addons: [...modalAddons],
+          note
+        });
+      }
+
+      updateCartBarOnly();
+      setTimeout(saveState, 0);
     }
 
     function getCartTotal() {
@@ -1505,13 +1540,14 @@
 
     function removeCartItem(cartId) {
       state.cart = state.cart.filter(c => c.cartId !== cartId);
-      saveState();
+      updateCartBarOnly();
+      setTimeout(saveState, 0);
+
       if (!state.cart.length) {
         closeCheckoutModal();
         renderAll();
       } else {
         renderCheckoutDetails();
-        renderAll();
       }
     }
 
