@@ -392,6 +392,7 @@
 
   <script>
     const DEFAULT_SHOP_NAME = 'ครัวป่าแอนฟิลด์';
+    const DEFAULT_RECEIVER_NAME = '';
     const DEFAULT_SHOP_TAX_ID = '';
     const DEFAULT_SHOP_ADDRESS = '';
     const DEFAULT_SHOP_PHONE = '';
@@ -400,6 +401,7 @@
     const DEFAULT_BANK_ACCOUNT_NO = '';
     const DEFAULT_APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxycC4M3ZIHLZXiVNPZuTyTbJzTaQ0yxybgfKNeTg3TE2Hckn1vyHvTg39dokPKnUmk0g/exec';
     const DEFAULT_QR_IMAGE_URL = '';
+    const DEFAULT_SIGNATURE_IMAGE_URL = '';
     const SHOP_LOGO_EMOJI = '🍽️';
     const SHOP_BANNER_URL = '';
 
@@ -879,6 +881,7 @@
         state.cloudConfig = {
           ...state.cloudConfig,
           shopName: remoteData.config.shopName || state.cloudConfig.shopName || DEFAULT_SHOP_NAME,
+          receiverName: remoteData.config.receiverName !== undefined ? String(remoteData.config.receiverName || '').trim() : state.cloudConfig.receiverName,
           shopTaxId: remoteData.config.shopTaxId !== undefined ? String(remoteData.config.shopTaxId || '').trim() : state.cloudConfig.shopTaxId,
           shopAddress: remoteData.config.shopAddress !== undefined ? String(remoteData.config.shopAddress || '').trim() : state.cloudConfig.shopAddress,
           shopPhone: remoteData.config.shopPhone !== undefined ? String(remoteData.config.shopPhone || '').trim() : state.cloudConfig.shopPhone,
@@ -887,6 +890,7 @@
           bankAccountNo: remoteData.config.bankAccountNo !== undefined ? String(remoteData.config.bankAccountNo || '').trim() : state.cloudConfig.bankAccountNo,
           logoDataUrl: remoteData.config.logoDataUrl ?? state.cloudConfig.logoDataUrl,
           qrImageUrl: remoteData.config.qrImageUrl !== undefined ? String(remoteData.config.qrImageUrl || '').trim() : state.cloudConfig.qrImageUrl,
+          signatureImageUrl: remoteData.config.signatureImageUrl !== undefined ? String(remoteData.config.signatureImageUrl || '').trim() : state.cloudConfig.signatureImageUrl,
           promptpayId: remoteData.config.promptpayId !== undefined && String(remoteData.config.promptpayId).trim() !== ''
             ? String(remoteData.config.promptpayId).trim()
             : state.cloudConfig.promptpayId,
@@ -1228,6 +1232,38 @@
       }
     }
 
+    function handleSignatureImageFile(event) {
+      const file = event.target?.files?.[0];
+      if (!file) return;
+      compressImageFileToDataUrl(file, 480, 0.9, (dataUrl) => {
+        const input = document.getElementById('cfgSignatureImageUrl');
+        if (input) input.value = dataUrl;
+        updateSignatureSettingsPreview();
+      });
+    }
+
+    function clearSignatureImageInput() {
+      const input = document.getElementById('cfgSignatureImageUrl');
+      const fileInput = document.getElementById('cfgSignatureImageFile');
+      if (input) input.value = '';
+      if (fileInput) fileInput.value = '';
+      updateSignatureSettingsPreview();
+    }
+
+    function updateSignatureSettingsPreview() {
+      const url = (document.getElementById('cfgSignatureImageUrl')?.value || '').trim();
+      const box = document.getElementById('cfgSignaturePreviewBox');
+      const img = document.getElementById('cfgSignaturePreviewImg');
+      if (!box || !img) return;
+      if (url) {
+        img.src = url;
+        box.classList.remove('hidden');
+      } else {
+        img.removeAttribute('src');
+        box.classList.add('hidden');
+      }
+    }
+
     function renderShopBranding() {
       const logoBox = document.getElementById('shopLogoBox');
       const bannerImg = document.getElementById('shopBannerImg');
@@ -1371,6 +1407,7 @@
             notifiedReadyIds: Array.isArray(parsed.notifiedReadyIds) ? parsed.notifiedReadyIds : [],
             cloudConfig: {
               shopName: DEFAULT_SHOP_NAME,
+              receiverName: DEFAULT_RECEIVER_NAME,
               shopTaxId: DEFAULT_SHOP_TAX_ID,
               shopAddress: DEFAULT_SHOP_ADDRESS,
               shopPhone: DEFAULT_SHOP_PHONE,
@@ -1379,6 +1416,7 @@
               bankAccountNo: DEFAULT_BANK_ACCOUNT_NO,
               logoDataUrl: '',
               qrImageUrl: DEFAULT_QR_IMAGE_URL,
+              signatureImageUrl: DEFAULT_SIGNATURE_IMAGE_URL,
               promptpayId: '0812345678',
               appsScriptUrl: DEFAULT_APPS_SCRIPT_URL,
               spicyEnabled: true,
@@ -1408,6 +1446,7 @@
         notifiedReadyIds: [],
         cloudConfig: {
           shopName: DEFAULT_SHOP_NAME,
+          receiverName: DEFAULT_RECEIVER_NAME,
           shopTaxId: DEFAULT_SHOP_TAX_ID,
           shopAddress: DEFAULT_SHOP_ADDRESS,
           shopPhone: DEFAULT_SHOP_PHONE,
@@ -1416,6 +1455,7 @@
           bankAccountNo: DEFAULT_BANK_ACCOUNT_NO,
           logoDataUrl: '',
           qrImageUrl: DEFAULT_QR_IMAGE_URL,
+          signatureImageUrl: DEFAULT_SIGNATURE_IMAGE_URL,
           promptpayId: '0812345678',
           appsScriptUrl: DEFAULT_APPS_SCRIPT_URL,
           spicyEnabled: true,
@@ -1725,9 +1765,25 @@
       return curY;
     }
 
-    function buildReceiptCanvas(order, buyerInfo = {}) {
+    function loadImageElement(src) {
+      return new Promise((resolve) => {
+        const clean = String(src || '').trim();
+        if (!clean) return resolve(null);
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = clean;
+      });
+    }
+
+    async function buildReceiptCanvas(order, buyerInfo = {}) {
       const cfg = state.cloudConfig || {};
       const sellerName = String(cfg.shopName || DEFAULT_SHOP_NAME).trim();
+      const receiverName = String(cfg.receiverName || DEFAULT_RECEIVER_NAME).trim();
+      const signatureUrl = String(cfg.signatureImageUrl || DEFAULT_SIGNATURE_IMAGE_URL).trim();
+      const signatureImg = signatureUrl ? await loadImageElement(signatureUrl) : null;
+
       const sellerAddress = String(cfg.shopAddress || '').trim();
       const sellerTaxId = String(cfg.shopTaxId || '').trim();
       const sellerPhone = String(cfg.shopPhone || '').trim();
@@ -1759,7 +1815,8 @@
         const detail = [spicyText, ...(it.addons || []), it.note ? `หมายเหตุ: ${it.note}` : ''].filter(Boolean).join(', ');
         return acc + 26 + (detail ? 18 : 0);
       }, 0);
-      const height = Math.max(660, 480 + itemExtraH);
+      const sigExtraH = signatureImg ? 34 : 0;
+      const height = Math.max(660, 490 + itemExtraH + sigExtraH);
 
       const canvas = document.createElement('canvas');
       canvas.width = width * scale;
@@ -1931,14 +1988,30 @@
         y += 10;
       }
 
-      y += 18;
+      y += signatureImg ? 42 : 20;
       ctx.textAlign = 'center';
       ctx.font = '13px "Noto Sans Thai", sans-serif';
       ctx.fillStyle = '#1c1917';
       const sigX = width - 190;
+
+      if (signatureImg) {
+        const maxSigW = 140;
+        const maxSigH = 42;
+        const natW = signatureImg.naturalWidth || signatureImg.width || 140;
+        const natH = signatureImg.naturalHeight || signatureImg.height || 42;
+        const ratio = Math.min(maxSigW / natW, maxSigH / natH);
+        const drawW = Math.max(24, natW * ratio);
+        const drawH = Math.max(12, natH * ratio);
+        ctx.save();
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.drawImage(signatureImg, sigX - 24 - drawW / 2, y - drawH - 2, drawW, drawH);
+        ctx.restore();
+      }
+
       ctx.fillText('ลงชื่อ ___________________________ ผู้รับเงิน', sigX, y);
       y += 22;
-      ctx.fillText('(                                            )', sigX, y);
+      const parenLabel = receiverName ? `( ${receiverName} )` : '(                                            )';
+      ctx.fillText(parenLabel, sigX, y);
       y += 16;
 
       drawDoubleRule(y);
@@ -1961,7 +2034,7 @@
         try { await document.fonts.ready; } catch (e) {}
       }
 
-      const { canvas, width, height, receiptNo } = buildReceiptCanvas(order, buyerInfo);
+      const { canvas, width, height, receiptNo } = await buildReceiptCanvas(order, buyerInfo);
       const jsPDFCtor = window.jspdf?.jsPDF;
 
       if (!jsPDFCtor) {
@@ -3739,6 +3812,7 @@
       const c = state.cloudConfig;
       const activeApi = getApiUrl();
       const qrUrl = String(c.qrImageUrl || '').trim();
+      const sigUrl = String(c.signatureImageUrl || '').trim();
       return `
         <div class="p-3.5 space-y-3.5">
           <div class="bg-white rounded-2xl p-3.5 border border-stone-200 space-y-2.5">
@@ -3749,7 +3823,7 @@
               </span>
             </div>
             <p class="text-[11px] text-stone-600 leading-relaxed">
-              กำหนดลิงก์เชื่อมต่อระบบหลังบ้าน ข้อมูลผู้รับเงินบนใบเสร็จ และช่องทางชำระเงิน
+              กำหนดลิงก์เชื่อมต่อระบบหลังบ้าน ข้อมูลผู้รับเงิน ลายเซ็น และช่องทางชำระเงินบนใบเสร็จ
             </p>
 
             <div class="space-y-2 pt-1">
@@ -3760,10 +3834,39 @@
                   class="w-full px-3 py-2 text-xs rounded-xl border border-stone-300" />
               </div>
 
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-[11px] font-bold text-stone-700 mb-1">ผู้รับเงิน / ชื่อร้าน</label>
+                  <input id="cfgShopName" type="text" lang="th" value="${escapeAttr(c.shopName)}"
+                    class="w-full px-3 py-2 text-xs rounded-xl border border-stone-300" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-bold text-stone-700 mb-1">ชื่อผู้ลงนามรับเงิน (ใต้ลายเซ็น)</label>
+                  <input id="cfgReceiverName" type="text" lang="th" value="${escapeAttr(c.receiverName || '')}"
+                    placeholder="เช่น สมชาย ใจดี"
+                    class="w-full px-3 py-2 text-xs rounded-xl border border-stone-300" />
+                </div>
+              </div>
+
               <div>
-                <label class="block text-[11px] font-bold text-stone-700 mb-1">ผู้รับเงิน / ชื่อร้าน</label>
-                <input id="cfgShopName" type="text" lang="th" value="${escapeAttr(c.shopName)}"
-                  class="w-full px-3 py-2 text-xs rounded-xl border border-stone-300" />
+                <label class="block text-[11px] font-bold text-stone-700 mb-1">ภาพลายเซ็นพื้นหลังขาว (เลือกรูปจากเครื่องหรือวางลิงก์)</label>
+                <div class="flex items-center justify-between gap-2">
+                  <input id="cfgSignatureImageFile" type="file" accept="image/*" onchange="handleSignatureImageFile(event)"
+                    class="block w-full text-[11px] text-stone-600 file:mr-2 file:py-1.5 file:px-2.5 file:rounded-lg file:border-0 file:text-[11px] file:font-semibold file:bg-amber-100 file:text-amber-900" />
+                  <button type="button" onclick="clearSignatureImageInput()"
+                    class="px-2.5 py-1.5 rounded-lg bg-stone-100 text-stone-600 text-[11px] font-semibold shrink-0">
+                    ลบลายเซ็น
+                  </button>
+                </div>
+                <input id="cfgSignatureImageUrl" type="text" oninput="updateSignatureSettingsPreview()"
+                  value="${escapeAttr(sigUrl)}"
+                  placeholder="ลิงก์รูปลายเซ็น (https://...) หรือเลือกรูปพื้นหลังขาวจากเครื่อง"
+                  class="mt-1.5 w-full px-3 py-1.5 text-xs rounded-xl border border-stone-300" />
+                <div id="cfgSignaturePreviewBox" class="${sigUrl ? '' : 'hidden '}mt-2 flex items-center gap-2.5 bg-white p-2 rounded-xl border border-stone-200">
+                  <img id="cfgSignaturePreviewImg" src="${escapeAttr(sigUrl)}" alt="ตัวอย่างภาพลายเซ็น"
+                    class="h-12 max-w-[140px] object-contain rounded-lg bg-white border border-stone-100 px-1 shrink-0" />
+                  <span class="text-[11px] text-stone-600">ตัวอย่างลายเซ็นที่จะพิมพ์บนใบเสร็จ PDF</span>
+                </div>
               </div>
 
               <div>
@@ -3930,6 +4033,8 @@
     async function saveCloudSettings() {
       const nextUrl = document.getElementById('cfgAppsScriptUrl').value.trim();
       const nextShopName = document.getElementById('cfgShopName').value.trim() || DEFAULT_SHOP_NAME;
+      const nextReceiverName = String(document.getElementById('cfgReceiverName')?.value || '').trim();
+      const nextSignatureImageUrl = String(document.getElementById('cfgSignatureImageUrl')?.value || '').trim();
       const nextShopTaxId = String(document.getElementById('cfgShopTaxId')?.value || '').trim();
       const nextShopAddress = String(document.getElementById('cfgShopAddress')?.value || '').trim();
       const nextShopPhone = String(document.getElementById('cfgShopPhone')?.value || '').trim();
@@ -3945,6 +4050,8 @@
         ...state.cloudConfig,
         appsScriptUrl: nextUrl,
         shopName: nextShopName,
+        receiverName: nextReceiverName,
+        signatureImageUrl: nextSignatureImageUrl,
         shopTaxId: nextShopTaxId,
         shopAddress: nextShopAddress,
         shopPhone: nextShopPhone,
@@ -3959,6 +4066,8 @@
       if (nextUrl) {
         const cfgPayload = {
           shopName: nextShopName,
+          receiverName: nextReceiverName,
+          signatureImageUrl: nextSignatureImageUrl,
           shopTaxId: nextShopTaxId,
           shopAddress: nextShopAddress,
           shopPhone: nextShopPhone,
