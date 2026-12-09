@@ -404,6 +404,16 @@
       }
     }
 
+    function formatOrderTime(rawTime) {
+      const str = String(rawTime || '').trim();
+      if (!str) return '';
+      if (/1899/.test(str)) {
+        const m = str.match(/(\d{2}:\d{2})/);
+        return m ? m[1] : '';
+      }
+      return str;
+    }
+
     function loadShownQrBills() {
       try {
         const raw = localStorage.getItem(SHOWN_QR_BILLS_KEY);
@@ -582,7 +592,7 @@
         const raw = localStorage.getItem(MENU_ORDER_OVERRIDE_KEY);
         const parsed = raw ? JSON.parse(raw) : null;
         if (parsed && Array.isArray(parsed.ids)) {
-          return { ids: parsed.ids, updatedAt: Number(parsed.updatedAt || 0) };
+          return { ids: parsed.ids.map(String), updatedAt: Number(parsed.updatedAt || 0) };
         }
         return null;
       } catch (e) {
@@ -592,10 +602,15 @@
 
     function saveMenuOrderOverride(ids) {
       menuOrderOverride = {
-        ids: Array.isArray(ids) ? [...ids] : [],
+        ids: Array.isArray(ids) ? ids.map(String) : [],
         updatedAt: Date.now()
       };
       safeStorageSet(MENU_ORDER_OVERRIDE_KEY, JSON.stringify(menuOrderOverride));
+    }
+
+    function clearMenuOrderOverride() {
+      menuOrderOverride = null;
+      try { localStorage.removeItem(MENU_ORDER_OVERRIDE_KEY); } catch (e) {}
     }
 
     function sortMenuByOrderIds(menuList, orderIds) {
@@ -815,24 +830,29 @@
           return normalized;
         });
 
-        const serverOrder = Array.isArray(remoteData.menuOrder) ? remoteData.menuOrder.map(String) : [];
+        const rawServerOrder = Array.isArray(remoteData.menuOrder)
+          ? remoteData.menuOrder
+          : (Array.isArray(remoteData.menuIds) ? remoteData.menuIds : []);
+        const serverOrder = rawServerOrder.map(String).filter(Boolean);
         const localOrder = menuOrderOverride?.ids || [];
-        const currentIds = state.menu.map(x => String(x.id));
+        const localOrderAge = menuOrderOverride?.updatedAt ? (Date.now() - Number(menuOrderOverride.updatedAt)) : Infinity;
         const serverIds = normalizedList.map(x => String(x.id));
+
         const serverMatchesLocalOrder =
           localOrder.length > 0 &&
-          JSON.stringify(serverIds) === JSON.stringify(localOrder);
+          serverOrder.length > 0 &&
+          JSON.stringify(serverOrder) === JSON.stringify(localOrder);
 
         if (serverMatchesLocalOrder) {
-          menuOrderOverride = null;
-          try { localStorage.removeItem(MENU_ORDER_OVERRIDE_KEY); } catch (e) {}
-          state.menu = normalizedList;
+          clearMenuOrderOverride();
+          state.menu = sortMenuByOrderIds(normalizedList, serverOrder);
+        } else if (serverOrder.length > 0 && (!localOrder.length || localOrderAge > 4000)) {
+          clearMenuOrderOverride();
+          state.menu = sortMenuByOrderIds(normalizedList, serverOrder);
         } else if (localOrder.length > 0) {
           state.menu = sortMenuByOrderIds(normalizedList, localOrder);
-        } else if (serverOrder.length > 0) {
-          state.menu = sortMenuByOrderIds(normalizedList, serverOrder);
-        } else if (currentIds.length > 0) {
-          state.menu = sortMenuByOrderIds(normalizedList, currentIds);
+        } else if (JSON.stringify(serverIds) !== JSON.stringify(prevById ? Array.from(prevById.keys()) : [])) {
+          state.menu = normalizedList;
         } else {
           state.menu = normalizedList;
         }
@@ -1030,7 +1050,7 @@
         if (!modalOpen && activeMutations === 0) {
           syncFromCloud(true);
         }
-      }, 10000);
+      }, 6000);
 
       paymentPollTimer = setInterval(() => {
         if (document.hidden || activeMutations > 0) return;
@@ -1516,16 +1536,152 @@
 
     function triggerDownloadDataUrl(dataUrl, filename) {
       if (!dataUrl) {
-        showToast('ไม่พบข้อมูล QR Code สำหรับดาวน์โหลดครับ');
+        showToast('ไม่พบข้อมูลสำหรับดาวน์โหลดครับ');
         return;
       }
       const link = document.createElement('a');
       link.href = dataUrl;
-      link.download = filename || 'qr-code.png';
+      link.download = filename || 'bill.png';
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-      showToast('ดาวน์โหลด QR Code แล้วครับ');
+      showToast(`ดาวน์โหลด "${link.download}" แล้วครับ`);
+    }
+
+    function downloadOrderBill(orderId) {
+      const order = (state.orders || []).find(o => String(o.id) === String(orderId));
+      if (!order) {
+        showToast('ไม่พบข้อมูลบิลนี้ครับ');
+        return;
+      }
+
+      const shopName = state.cloudConfig?.shopName || DEFAULT_SHOP_NAME;
+      const queueLabel = order.isLocalPending ? 'กำลังออกคิว' : `#${order.queueNo || '-'}`;
+      const timeLabel = formatOrderTime(order.createdAt) || new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+      const payLabel = order.payMethod === 'qr' ? 'PromptPay QR' : 'เงินสด';
+      const statusLabel = getStatusThai(order);
+      const items = Array.isArray(order.items) ? order.items : [];
+
+      const canvas = document.createElement('canvas');
+      const width = 560;
+      const lineHeight = 24;
+      let estRows = 0;
+      items.forEach(it => {
+        estRows += 1;
+        const spicyText = it.spicy && it.spicy !== 'ไม่ระบุ' ? it.spicy : '';
+        const sub = [spicyText, ...(it.addons || []), it.note ? `หมายเหตุ: ${it.note}` : ''].filter(Boolean).join(' • ');
+        if (sub) estRows += 0.85;
+      });
+      const height = Math.max(420, 260 + Math.ceil(estRows) * lineHeight);
+      canvas.width = width;
+      canvas.height = height;
+
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, width, height);
+
+      // Header band
+      ctx.fillStyle = '#d97706';
+      ctx.fillRect(0, 0, width, 16);
+
+      ctx.fillStyle = '#1c1917';
+      ctx.font = 'bold 26px "Noto Sans Thai", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(shopName, width / 2, 54);
+
+      ctx.fillStyle = '#78716c';
+      ctx.font = '14px "Noto Sans Thai", sans-serif';
+      ctx.fillText('ใบสรุปรายการสั่งอาหาร • รับเองที่จุดรับคิว', width / 2, 78);
+
+      // Meta box
+      ctx.fillStyle = '#fafaf9';
+      ctx.fillRect(28, 96, width - 56, 76);
+      ctx.strokeStyle = '#e7e5e4';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(28, 96, width - 56, 76);
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#1c1917';
+      ctx.font = 'bold 18px "Noto Sans Thai", sans-serif';
+      ctx.fillText(`คิว ${queueLabel}   •   คุณ ${order.customerName || '-'}`, 42, 124);
+
+      ctx.fillStyle = '#57534e';
+      ctx.font = '13px "Noto Sans Thai", sans-serif';
+      ctx.fillText(`เวลา: ${timeLabel}   |   ชำระ: ${payLabel}   |   ${statusLabel}`, 42, 152);
+
+      // Items list
+      let y = 204;
+      ctx.font = 'bold 14px "Noto Sans Thai", sans-serif';
+      ctx.fillStyle = '#44403c';
+      ctx.fillText('รายการอาหาร', 32, y);
+      ctx.textAlign = 'right';
+      ctx.fillText('ราคา', width - 32, y);
+      y += 10;
+
+      ctx.strokeStyle = '#d6d3d1';
+      ctx.beginPath();
+      ctx.moveTo(32, y);
+      ctx.lineTo(width - 32, y);
+      ctx.stroke();
+      y += 24;
+
+      items.forEach(it => {
+        const qty = Number(it.qty || 1);
+        const unitPrice = Number(it.price || 0);
+        const lineTotal = unitPrice * qty;
+        const spicyText = it.spicy && it.spicy !== 'ไม่ระบุ' ? it.spicy : '';
+        const sub = [spicyText, ...(it.addons || []), it.note ? `หมายเหตุ: ${it.note}` : ''].filter(Boolean).join(' • ');
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#1c1917';
+        ctx.font = 'bold 15px "Noto Sans Thai", sans-serif';
+        const titleStr = `${it.name} x${qty}`;
+        ctx.fillText(titleStr, 32, y);
+
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#b45309';
+        ctx.font = 'bold 15px "Noto Sans Thai", sans-serif';
+        ctx.fillText(formatBath(lineTotal), width - 32, y);
+
+        y += 18;
+        if (qty > 1 && unitPrice > 0) {
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#78716c';
+          ctx.font = '12px "Noto Sans Thai", sans-serif';
+          ctx.fillText(`(${formatBath(unitPrice)} / ที่)`, 44, y);
+          y += 16;
+        }
+        if (sub) {
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#78716c';
+          ctx.font = '12px "Noto Sans Thai", sans-serif';
+          ctx.fillText(sub.slice(0, 62), 44, y);
+          y += 18;
+        }
+        y += 6;
+      });
+
+      // Total line
+      y += 4;
+      ctx.strokeStyle = '#d6d3d1';
+      ctx.beginPath();
+      ctx.moveTo(32, y);
+      ctx.lineTo(width - 32, y);
+      ctx.stroke();
+      y += 28;
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#1c1917';
+      ctx.font = 'bold 18px "Noto Sans Thai", sans-serif';
+      ctx.fillText('ยอดรวมทั้งหมด', 32, y);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#b45309';
+      ctx.font = 'bold 22px "Noto Sans Thai", sans-serif';
+      ctx.fillText(formatBath(order.total), width - 32, y);
+
+      const safeQueue = String(order.queueNo || order.id || 'bill').replace(/[^a-zA-Z0-9_-]/g, '');
+      triggerDownloadDataUrl(canvas.toDataURL('image/png'), `บิล-${safeQueue}.png`);
     }
 
     function openSingleQrBillModal(billInfo) {
@@ -1771,7 +1927,7 @@
                 ${activeMyOrders[0].isLocalPending ? 'กำลังส่งคิว' : `คิวของคุณ #${activeMyOrders[0].queueNo}`} • คุณ ${activeMyOrders[0].customerName} • ${getStatusThai(activeMyOrders[0])}
               </div>
               <div class="text-[11px] text-amber-800 truncate">
-                ${activeMyOrders[0].items.map(i => `${i.name} x${i.qty}`).join(', ')}
+                ${activeMyOrders[0].items.map(i => `${i.name} x${i.qty} (${formatBath(Number(i.price || 0) * Number(i.qty || 1))})`).join(', ')}
               </div>
             </div>
             <span class="text-xs font-bold text-amber-700 shrink-0">เช็กสถานะ →</span>
@@ -1871,6 +2027,7 @@
             const isCashWait = !o.isLocalPending && o.status === 'pending_cash';
             const isReady = !o.isLocalPending && o.status === 'ready';
             const stepIdx = (isWaitingPay || isCashWait || o.isLocalPending) ? 1 : o.status === 'cooking' ? 2 : o.status === 'ready' ? 3 : 4;
+            const displayTime = formatOrderTime(o.createdAt);
 
             return `
               <div class="bg-white rounded-2xl p-3.5 border ${isReady ? 'border-emerald-500 ring-2 ring-emerald-200' : 'border-stone-200'} shadow-xs space-y-3">
@@ -1879,7 +2036,7 @@
                     <div class="flex items-center gap-2 flex-wrap">
                       <span class="text-base font-extrabold text-stone-900">${o.isLocalPending ? 'สร้างบิลแล้ว' : `คิว #${o.queueNo}`}</span>
                       <span class="text-xs font-bold text-amber-900 bg-amber-100 px-2 py-0.5 rounded-full">คุณ ${o.customerName}</span>
-                      <span class="text-[11px] text-stone-400">${o.createdAt}</span>
+                      ${displayTime ? `<span class="text-[11px] text-stone-400">${displayTime}</span>` : ''}
                     </div>
                     <div class="text-xs font-bold mt-1 ${isReady ? 'text-emerald-600' : isWaitingPay ? 'text-sky-700' : (o.isLocalPending || isCashWait) ? 'text-amber-700' : 'text-sky-700'}">
                       ${isWaitingPay ? '📲 สร้างบิล QR แล้ว • รอตรวจยอดเงินเข้า' :
@@ -1919,21 +2076,32 @@
                   `).join('')}
                 </div>
 
-                <div class="bg-stone-50 rounded-xl p-2.5 text-xs space-y-1 border border-stone-100">
+                <div class="bg-stone-50 rounded-xl p-2.5 text-xs space-y-1.5 border border-stone-100">
                   ${o.items.map(it => {
+                    const qty = Number(it.qty || 1);
+                    const unitPrice = Number(it.price || 0);
+                    const lineTotal = unitPrice * qty;
                     const spicyText = it.spicy && it.spicy !== 'ไม่ระบุ' ? it.spicy : '';
                     const sub = [spicyText, ...(it.addons || []), it.note ? `"${it.note}"` : ''].filter(Boolean).join(' • ');
                     return `
-                      <div class="flex justify-between gap-2">
-                        <div>
+                      <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0">
                           <span class="font-semibold text-stone-800">${it.name}</span>
-                          <span class="text-stone-500">x${it.qty}</span>
+                          <span class="text-stone-500">x${qty}</span>
+                          ${qty > 1 && unitPrice > 0 ? `<span class="text-[10px] text-stone-400 ml-1">(${formatBath(unitPrice)}/ที่)</span>` : ''}
                           ${sub ? `<div class="text-[10px] text-stone-500">${sub}</div>` : ''}
                         </div>
-                        <span class="font-medium text-stone-700">${formatBath(it.price * it.qty)}</span>
+                        <span class="font-bold text-amber-800 shrink-0">${formatBath(lineTotal)}</span>
                       </div>
                     `;
                   }).join('')}
+                </div>
+
+                <div class="flex justify-end pt-0.5">
+                  <button type="button" onclick="downloadOrderBill('${escapeAttr(o.id)}')"
+                    class="px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold flex items-center gap-1 transition">
+                    <span>⬇️</span><span>ดาวน์โหลดบิล</span>
+                  </button>
                 </div>
               </div>
             `;
@@ -2499,14 +2667,16 @@
               <div class="bg-white rounded-2xl p-8 text-center border border-stone-200/70 text-xs text-stone-500">
                 ไม่มีรายการคิวในหมวดนี้ครับ
               </div>
-            ` : listToShow.map(o => `
+            ` : listToShow.map(o => {
+              const displayTime = formatOrderTime(o.createdAt);
+              return `
               <div class="bg-white rounded-2xl p-3.5 border border-stone-200 shadow-2xs space-y-2.5">
                 <div class="flex items-start justify-between gap-2">
                   <div>
                     <div class="flex items-center gap-2 flex-wrap">
                       <span class="text-base font-extrabold text-stone-900">#${o.queueNo}</span>
                       <span class="text-xs font-bold text-amber-950 bg-amber-100 px-2 py-0.5 rounded-full">คุณ ${o.customerName}</span>
-                      <span class="text-[11px] text-stone-400">${o.createdAt}</span>
+                      ${displayTime ? `<span class="text-[11px] text-stone-400">${displayTime}</span>` : ''}
                     </div>
                     <div class="text-[11px] mt-1 font-semibold ${o.payMethod === 'qr' ? 'text-sky-700' : 'text-amber-700'}">
                       ${o.payMethod === 'qr'
@@ -2517,15 +2687,22 @@
                   <div class="text-right font-bold text-sm text-stone-900">${formatBath(o.total)}</div>
                 </div>
 
-                <div class="bg-stone-50 rounded-xl p-2.5 text-xs space-y-1 border border-stone-100">
+                <div class="bg-stone-50 rounded-xl p-2.5 text-xs space-y-1.5 border border-stone-100">
                   ${o.items.map(it => {
+                    const qty = Number(it.qty || 1);
+                    const unitPrice = Number(it.price || 0);
+                    const lineTotal = unitPrice * qty;
                     const spicyText = it.spicy && it.spicy !== 'ไม่ระบุ' ? it.spicy : '';
                     const sub = [spicyText, ...(it.addons || []), it.note ? `"${it.note}"` : ''].filter(Boolean).join(' • ');
                     return `
-                      <div>
-                        <span class="font-bold text-stone-800">${it.name}</span>
-                        <span class="text-stone-600">x${it.qty}</span>
-                        ${sub ? `<div class="text-[10px] text-stone-500">${sub}</div>` : ''}
+                      <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0">
+                          <span class="font-bold text-stone-800">${it.name}</span>
+                          <span class="text-stone-600">x${qty}</span>
+                          ${qty > 1 && unitPrice > 0 ? `<span class="text-[10px] text-stone-400 ml-1">(${formatBath(unitPrice)}/ที่)</span>` : ''}
+                          ${sub ? `<div class="text-[10px] text-stone-500">${sub}</div>` : ''}
+                        </div>
+                        <span class="font-bold text-amber-800 shrink-0">${formatBath(lineTotal)}</span>
                       </div>
                     `;
                   }).join('')}
@@ -2569,7 +2746,8 @@
                   ` : ''}
                 </div>
               </div>
-            `).join('')}
+            `;
+            }).join('')}
           </div>
         `}
       `;
@@ -2820,7 +2998,7 @@
     }
 
     async function moveMenuItem(menuId, direction) {
-      const idx = state.menu.findIndex(m => m.id === menuId);
+      const idx = state.menu.findIndex(m => String(m.id) === String(menuId));
       if (idx === -1) return;
       const targetIdx = idx + Number(direction || 0);
       if (targetIdx < 0 || targetIdx >= state.menu.length) return;
@@ -2830,7 +3008,7 @@
       nextMenu.splice(idx, 1);
       nextMenu.splice(targetIdx, 0, movedItem);
 
-      const orderedIds = nextMenu.map(m => m.id);
+      const orderedIds = nextMenu.map(m => String(m.id));
       state.menu = nextMenu;
       saveMenuOrderOverride(orderedIds);
       saveState();
@@ -2839,11 +3017,15 @@
       const res = await sendCommandToServer({
         action: 'saveMenuOrder',
         pin: getSessionStaffPin(),
-        menuIds: orderedIds
+        menuIds: orderedIds,
+        menuOrder: orderedIds
       }, { silentToast: true });
 
       if (res && res.ok) {
-        showToast(direction < 0 ? `เลื่อน "${movedItem.name}" ขึ้นแล้วครับ` : `เลื่อน "${movedItem.name}" ลงแล้วครับ`);
+        if (Array.isArray(res.data?.menuOrder) || Array.isArray(res.data?.menuIds)) {
+          clearMenuOrderOverride();
+        }
+        showToast(direction < 0 ? `เลื่อน "${movedItem.name}" ขึ้นและซิงก์แล้วครับ` : `เลื่อน "${movedItem.name}" ลงและซิงก์แล้วครับ`);
       } else {
         showToast(direction < 0 ? `เลื่อน "${movedItem.name}" ขึ้นในเครื่องแล้ว` : `เลื่อน "${movedItem.name}" ลงในเครื่องแล้ว`);
       }
