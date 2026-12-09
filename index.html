@@ -349,6 +349,16 @@
     let state = loadState();
     let pendingOutbox = loadOutbox();
 
+    function parseBool(val, fallback = true) {
+      if (val === undefined || val === null || val === '') return fallback;
+      if (typeof val === 'boolean') return val;
+      if (typeof val === 'number') return val !== 0;
+      const str = String(val).trim().toLowerCase();
+      if (str === 'false' || str === '0' || str === 'no' || str === 'off') return false;
+      if (str === 'true' || str === '1' || str === 'yes' || str === 'on') return true;
+      return fallback;
+    }
+
     document.addEventListener('compositionstart', () => { isComposingText = true; });
     document.addEventListener('compositionend', () => {
       isComposingText = false;
@@ -389,7 +399,7 @@
     }
 
     function getSpicySettings() {
-      const enabled = state.cloudConfig?.spicyEnabled !== false;
+      const enabled = parseBool(state.cloudConfig?.spicyEnabled, true);
       const options = normalizeSpicyOptions(state.cloudConfig?.spicyOptions);
       return { enabled, options };
     }
@@ -397,10 +407,7 @@
     function canItemUseSpicy(item) {
       const { enabled } = getSpicySettings();
       if (!enabled || !item) return false;
-      if (item.useSpicy !== undefined) {
-        return Boolean(item.useSpicy);
-      }
-      return true;
+      return parseBool(item.useSpicy, true);
     }
 
     function parseAddonSpecString(rawStr) {
@@ -430,10 +437,7 @@
 
     function canItemUseAddons(item) {
       if (!item) return false;
-      if (item.useAddons !== undefined) {
-        return Boolean(item.useAddons);
-      }
-      return true;
+      return parseBool(item.useAddons, true);
     }
 
     function getAddonsForItem(item) {
@@ -455,11 +459,11 @@
             : []);
       return {
         ...m,
-        bestSeller: Boolean(m?.bestSeller),
-        useSpicy: m?.useSpicy !== undefined ? Boolean(m.useSpicy) : true,
-        useAddons: m?.useAddons !== undefined ? Boolean(m.useAddons) : true,
+        bestSeller: parseBool(m?.bestSeller, false),
+        useSpicy: parseBool(m?.useSpicy, true),
+        useAddons: parseBool(m?.useAddons, true),
         customAddons,
-        available: m?.available !== false
+        available: parseBool(m?.available, true)
       };
     }
 
@@ -514,8 +518,8 @@
             ? String(remoteData.config.promptpayId).trim()
             : state.cloudConfig.promptpayId,
           spicyEnabled: remoteData.config.spicyEnabled !== undefined
-            ? Boolean(remoteData.config.spicyEnabled)
-            : (state.cloudConfig.spicyEnabled !== false),
+            ? parseBool(remoteData.config.spicyEnabled, true)
+            : parseBool(state.cloudConfig.spicyEnabled, true),
           spicyOptions: Array.isArray(remoteData.config.spicyOptions) && remoteData.config.spicyOptions.length
             ? normalizeSpicyOptions(remoteData.config.spicyOptions)
             : normalizeSpicyOptions(state.cloudConfig.spicyOptions)
@@ -928,6 +932,7 @@
               spicyEnabled: true,
               spicyOptions: [...DEFAULT_SPICY_OPTIONS],
               ...savedCfg,
+              spicyEnabled: parseBool(savedCfg.spicyEnabled, true),
               spicyOptions: normalizeSpicyOptions(savedCfg.spicyOptions)
             },
             syncLogs: Array.isArray(parsed.syncLogs) ? parsed.syncLogs : []
@@ -1638,6 +1643,8 @@
             ${escapeHtml(sp)}
           </button>
         `).join('');
+      } else {
+        modalSpicy = '';
       }
 
       const allowAddons = canItemUseAddons(modalItem);
@@ -1663,13 +1670,15 @@
             `;
           }).join('');
         }
+      } else {
+        modalAddons = [];
       }
 
       document.getElementById('modalQty').textContent = modalQty;
-      const addonSum = modalAddons.reduce((acc, lbl) => {
+      const addonSum = allowAddons ? modalAddons.reduce((acc, lbl) => {
         const found = itemAddons.find(a => a.label === lbl);
         return acc + (found ? Number(found.price || 0) : 0);
-      }, 0);
+      }, 0) : 0;
       const unitPrice = (modalItem ? Number(modalItem.price || 0) : 0) + addonSum;
       document.getElementById('modalCalcPrice').textContent = formatBath(unitPrice * modalQty);
     }
@@ -1707,17 +1716,18 @@
 
     function confirmAddItem() {
       if (!modalItem) return;
+      const allowSpicy = canItemUseSpicy(modalItem);
+      const allowAddons = canItemUseAddons(modalItem);
       const itemAddons = getAddonsForItem(modalItem);
-      const chosenAddons = canItemUseAddons(modalItem) ? [...modalAddons] : [];
-      const addonSum = chosenAddons.reduce((acc, lbl) => {
+      const chosenAddons = allowAddons ? [...modalAddons] : [];
+      const addonSum = allowAddons ? chosenAddons.reduce((acc, lbl) => {
         const found = itemAddons.find(a => a.label === lbl);
         return acc + (found ? Number(found.price || 0) : 0);
-      }, 0);
+      }, 0) : 0;
       const unitPrice = Number(modalItem.price || 0) + addonSum;
       const note = document.getElementById('optNote').value.trim();
       const itemName = modalItem.name;
       const itemId = modalItem.id;
-      const allowSpicy = canItemUseSpicy(modalItem);
       const chosenSpicy = allowSpicy ? modalSpicy : '';
       const optionKey = buildCartOptionKey(itemId, chosenSpicy, chosenAddons, note);
 
@@ -2074,7 +2084,7 @@
                 <div class="bg-stone-50 rounded-xl p-2.5 text-xs space-y-1 border border-stone-100">
                   ${o.items.map(it => {
                     const spicyText = it.spicy && it.spicy !== 'ไม่ระบุ' ? it.spicy : '';
-                    const sub = [spicyText, ...(it.addons || []), it.note ? `หมายเหตุ: ${it.note}` : ''].filter(Boolean).join(' • ');
+                    const sub = [spicyText, ...(it.addons || []), it.note ? `"${it.note}"` : ''].filter(Boolean).join(' • ');
                     return `
                       <div>
                         <span class="font-bold text-stone-800">${it.name}</span>
@@ -2151,7 +2161,7 @@
             <div class="flex items-center justify-between gap-2">
               <div>
                 <h3 class="font-bold text-sm text-stone-900">ตัวเลือกระดับความเผ็ด</h3>
-                <p class="text-[11px] text-stone-500">เลือกเปิด/ปิด และตั้งค่าเฉพาะบางเมนูได้ในหน้าแก้ไขเมนู</p>
+                <p class="text-[11px] text-stone-500">เลือกเปิด/ปิด และตั้งค่าเฉพาะบางเมนูได้ในหน้าแก้ไขเมนูหรือปุ่มด้านล่าง</p>
               </div>
               <label class="inline-flex items-center gap-1.5 text-xs font-bold cursor-pointer shrink-0">
                 <input id="cfgSpicyEnabled" type="checkbox" ${spicyEnabled ? 'checked' : ''}
@@ -2220,7 +2230,7 @@
             <div class="flex items-center justify-between gap-2">
               <div>
                 <h3 class="font-bold text-sm text-stone-900">จัดการเมนู แนะนำ/ขายดี และราคา (${state.menu.length})</h3>
-                <p class="text-[11px] text-stone-500">ตั้งเมนูแนะนำ/ขายดี ความเผ็ด ของเสริมเฉพาะเมนู เลือกรูป หรือแก้ไขราคา</p>
+                <p class="text-[11px] text-stone-500">เปิด/ปิดความเผ็ดและของเสริมเฉพาะบางเมนูได้ทันที</p>
               </div>
               <button onclick="openAddMenuModal()"
                 class="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shrink-0">
@@ -2230,8 +2240,8 @@
 
             <div class="space-y-2">
               ${state.menu.map(m => {
-                const itemSpicy = canItemUseSpicy(m);
-                const itemAddonsEnabled = canItemUseAddons(m);
+                const itemSpicy = parseBool(m.useSpicy, true);
+                const itemAddonsEnabled = parseBool(m.useAddons, true);
                 const hasCustomAddons = Array.isArray(m.customAddons) && m.customAddons.length > 0;
                 return `
                 <div class="rounded-2xl p-3 border border-stone-200 bg-stone-50/60 space-y-2">
@@ -2242,35 +2252,35 @@
                         <div class="flex items-center gap-1.5 flex-wrap">
                           <span class="font-bold text-xs text-stone-900 truncate">${m.name}</span>
                           ${m.bestSeller ? `<span class="text-[10px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full">🔥 ขายดี</span>` : ''}
-                          ${itemSpicy ? `<span class="text-[10px] font-bold bg-rose-100 text-rose-800 px-1.5 py-0.5 rounded-full">🌶️ เผ็ดได้</span>` : ''}
-                          ${itemAddonsEnabled ? `<span class="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-full">${hasCustomAddons ? `🥗 เสริมเฉพาะ (${m.customAddons.length})` : '🥗 เสริมได้'}</span>` : ''}
+                          <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full ${itemSpicy ? 'bg-rose-100 text-rose-800' : 'bg-stone-200 text-stone-600'}">${itemSpicy ? '🌶️ เผ็ดได้' : '🌶️ ปิดเผ็ด'}</span>
+                          <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full ${itemAddonsEnabled ? 'bg-emerald-100 text-emerald-800' : 'bg-stone-200 text-stone-600'}">${itemAddonsEnabled ? (hasCustomAddons ? `🥗 เสริมเฉพาะ (${m.customAddons.length})` : '🥗 เสริมได้') : '🥗 ปิดเสริม'}</span>
                         </div>
                         <div class="text-[11px] font-semibold text-amber-700">${formatBath(m.price)} <span class="text-stone-400 font-normal">• ${m.category}</span></div>
                       </div>
                     </div>
                   </div>
                   <div class="flex items-center justify-end gap-1.5 flex-wrap">
-                    <button onclick="toggleItemSpicy('${m.id}')"
-                      class="px-2 py-1 rounded-lg text-[10px] font-bold ${itemSpicy ? 'bg-rose-600 text-white' : 'bg-stone-200 text-stone-700'}">
+                    <button type="button" onclick="toggleItemSpicy('${m.id}')"
+                      class="px-2 py-1 rounded-lg text-[10px] font-bold ${itemSpicy ? 'bg-rose-600 text-white' : 'bg-stone-200 text-stone-800'}">
                       ${itemSpicy ? '🌶️ ปิดเผ็ดเมนูนี้' : '🌶️ เปิดเผ็ดเมนูนี้'}
                     </button>
-                    <button onclick="toggleItemAddons('${m.id}')"
-                      class="px-2 py-1 rounded-lg text-[10px] font-bold ${itemAddonsEnabled ? 'bg-emerald-600 text-white' : 'bg-stone-200 text-stone-700'}">
+                    <button type="button" onclick="toggleItemAddons('${m.id}')"
+                      class="px-2 py-1 rounded-lg text-[10px] font-bold ${itemAddonsEnabled ? 'bg-emerald-600 text-white' : 'bg-stone-200 text-stone-800'}">
                       ${itemAddonsEnabled ? '🥗 ปิดเสริมเมนูนี้' : '🥗 เปิดเสริมเมนูนี้'}
                     </button>
-                    <button onclick="toggleBestSeller('${m.id}')"
+                    <button type="button" onclick="toggleBestSeller('${m.id}')"
                       class="px-2 py-1 rounded-lg text-[10px] font-bold ${m.bestSeller ? 'bg-amber-600 text-white' : 'bg-amber-50 text-amber-800 border border-amber-200'}">
                       ${m.bestSeller ? '★ ยกเลิกขายดี' : '☆ ตั้งเป็นขายดี'}
                     </button>
-                    <button onclick="toggleMenuAvailability('${m.id}')"
+                    <button type="button" onclick="toggleMenuAvailability('${m.id}')"
                       class="px-2 py-1 rounded-lg text-[10px] font-bold ${m.available ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-50 text-rose-700'}">
                       ${m.available ? 'พร้อมขาย' : 'ของหมด'}
                     </button>
-                    <button onclick="openEditMenuModal('${m.id}')"
+                    <button type="button" onclick="openEditMenuModal('${m.id}')"
                       class="px-2 py-1 rounded-lg text-[10px] font-bold bg-sky-100 text-sky-800">
                       แก้ไข
                     </button>
-                    <button onclick="deleteMenuItem('${m.id}')"
+                    <button type="button" onclick="deleteMenuItem('${m.id}')"
                       class="px-2 py-1 rounded-lg text-[10px] font-bold bg-rose-100 text-rose-700">
                       ลบ
                     </button>
@@ -2317,30 +2327,66 @@
     }
 
     async function toggleItemSpicy(menuId) {
-      const target = state.menu.find(m => m.id === menuId);
-      if (!target) return;
-      const nextSpicy = !canItemUseSpicy(target);
+      const idx = state.menu.findIndex(m => m.id === menuId);
+      if (idx === -1) return;
+      const target = normalizeMenuItem(state.menu[idx]);
+      const nextSpicy = !parseBool(target.useSpicy, true);
+      const updatedItem = { ...target, useSpicy: nextSpicy };
+
+      state.menu[idx] = updatedItem;
+      saveState();
+      renderAll();
+
       const res = await sendCommandToServer({
         action: 'saveMenu',
         pin: getSessionStaffPin(),
-        item: { ...target, useSpicy: nextSpicy }
-      });
+        item: updatedItem
+      }, { silentToast: true });
+
       if (res && res.ok) {
+        if (res.data && Array.isArray(res.data.menu)) {
+          const serverItem = res.data.menu.find(m => m.id === menuId);
+          if (serverItem && parseBool(serverItem.useSpicy, true) !== nextSpicy) {
+            state.menu = state.menu.map(m => m.id === menuId ? { ...m, useSpicy: nextSpicy } : m);
+            saveState();
+            renderAll();
+          }
+        }
         showToast(nextSpicy ? `เปิดเลือกระดับความเผ็ดให้ "${target.name}" แล้วครับ` : `ปิดเลือกระดับความเผ็ดของ "${target.name}" แล้วครับ`);
+      } else {
+        showToast(nextSpicy ? `เปิดเผ็ด "${target.name}" ในเครื่องแล้ว (รอซิงก์ระบบกลาง)` : `ปิดเผ็ด "${target.name}" ในเครื่องแล้ว (รอซิงก์ระบบกลาง)`);
       }
     }
 
     async function toggleItemAddons(menuId) {
-      const target = state.menu.find(m => m.id === menuId);
-      if (!target) return;
-      const nextAddons = !canItemUseAddons(target);
+      const idx = state.menu.findIndex(m => m.id === menuId);
+      if (idx === -1) return;
+      const target = normalizeMenuItem(state.menu[idx]);
+      const nextAddons = !parseBool(target.useAddons, true);
+      const updatedItem = { ...target, useAddons: nextAddons };
+
+      state.menu[idx] = updatedItem;
+      saveState();
+      renderAll();
+
       const res = await sendCommandToServer({
         action: 'saveMenu',
         pin: getSessionStaffPin(),
-        item: { ...target, useAddons: nextAddons }
-      });
+        item: updatedItem
+      }, { silentToast: true });
+
       if (res && res.ok) {
+        if (res.data && Array.isArray(res.data.menu)) {
+          const serverItem = res.data.menu.find(m => m.id === menuId);
+          if (serverItem && parseBool(serverItem.useAddons, true) !== nextAddons) {
+            state.menu = state.menu.map(m => m.id === menuId ? { ...m, useAddons: nextAddons } : m);
+            saveState();
+            renderAll();
+          }
+        }
         showToast(nextAddons ? `เปิดของเสริมให้ "${target.name}" แล้วครับ` : `ปิดของเสริมของ "${target.name}" แล้วครับ`);
+      } else {
+        showToast(nextAddons ? `เปิดเสริม "${target.name}" ในเครื่องแล้ว (รอซิงก์ระบบกลาง)` : `ปิดเสริม "${target.name}" ในเครื่องแล้ว (รอซิงก์ระบบกลาง)`);
       }
     }
 
@@ -2494,9 +2540,9 @@
       document.getElementById('editMenuName').value = m.name;
       document.getElementById('editMenuPrice').value = m.price;
       populateCategorySelect(m.category || state.categories[0] || 'จานหลัก');
-      document.getElementById('editMenuBestSeller').checked = Boolean(m.bestSeller);
-      document.getElementById('editMenuUseSpicy').checked = m.useSpicy !== undefined ? Boolean(m.useSpicy) : true;
-      document.getElementById('editMenuUseAddons').checked = m.useAddons !== undefined ? Boolean(m.useAddons) : true;
+      document.getElementById('editMenuBestSeller').checked = parseBool(m.bestSeller, false);
+      document.getElementById('editMenuUseSpicy').checked = parseBool(m.useSpicy, true);
+      document.getElementById('editMenuUseAddons').checked = parseBool(m.useAddons, true);
       document.getElementById('editMenuCustomAddons').value = formatAddonSpecString(m.customAddons);
       document.getElementById('editMenuImageUrl').value = m.imageUrl || '';
       document.getElementById('editMenuImageFile').value = '';
@@ -2553,7 +2599,7 @@
         customAddons,
         imageUrl,
         desc,
-        available: existing ? existing.available : true
+        available: existing ? parseBool(existing.available, true) : true
       };
 
       const res = await sendCommandToServer({ action: 'saveMenu', pin: getSessionStaffPin(), item: menuObj });
@@ -2622,7 +2668,7 @@
       await sendCommandToServer({
         action: 'saveMenu',
         pin: getSessionStaffPin(),
-        item: { ...target, available: !target.available }
+        item: { ...target, available: !parseBool(target.available, true) }
       });
     }
 
