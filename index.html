@@ -179,7 +179,7 @@
             <button type="button" onclick="selectPayMethod('qr')" id="payBtnQr"
               class="p-3 rounded-2xl border-2 border-amber-600 bg-amber-50/70 text-left transition">
               <div class="font-bold text-xs text-amber-900">📲 PromptPay QR</div>
-              <div class="text-[11px] text-amber-800/80 mt-0.5">สแกนโอนตามยอด ระบบตรวจเงินเข้าเอง</div>
+              <div class="text-[11px] text-amber-800/80 mt-0.5">กดสร้างบิลแล้วขึ้น QR และปุ่มโหลด</div>
             </button>
             <button type="button" onclick="selectPayMethod('cash')" id="payBtnCash"
               class="p-3 rounded-2xl border border-stone-200 bg-white text-left transition">
@@ -204,7 +204,7 @@
               onerror="this.classList.add('hidden'); document.getElementById('promptpayCanvas').classList.remove('hidden');" />
             <canvas id="promptpayCanvas" width="180" height="180" class="rounded-lg"></canvas>
             <p class="text-[11px] text-stone-600 mt-2 text-center leading-relaxed">
-              สแกน QR แล้วโอนตามยอดที่แสดงได้เลย ไม่ต้องแนบสลิปหรือกรอกรหัสเพิ่ม หลังกดส่งบิลระบบจะตรวจยอดเงินเข้าให้เองอัตโนมัติครับ
+              กดสร้างบิลเพื่อเปิด QR Code ของบิลและโหลดเก็บไว้ในเครื่องได้เลยครับ
             </p>
           </div>
         </div>
@@ -1054,9 +1054,64 @@
       }
     }
 
+    function triggerDownloadDataUrl(dataUrl, filename) {
+      if (!dataUrl) {
+        showToast('ไม่พบข้อมูล QR Code สำหรับดาวน์โหลดครับ');
+        return;
+      }
+      const link = document.createElement('a');
+      link.href = dataUrl;
+      link.download = filename || 'qr-code.png';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showToast('ดาวน์โหลด QR Code แล้วครับ');
+    }
+
+    function downloadOrderQr(orderId, queueNo, totalAmount) {
+      const safeId = String(orderId).replace(/[^a-zA-Z0-9_-]/g, '_');
+      const fileBase = `QR-${queueNo || 'Order'}-${Number(totalAmount || 0)}บาท`;
+      const qrImageUrl = String(state.cloudConfig.qrImageUrl || '').trim();
+      const imgEl = document.getElementById(`orderQrImg_${safeId}`);
+      const canvasEl = document.getElementById(`orderQr_${safeId}`);
+
+      if (qrImageUrl) {
+        if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
+          try {
+            const c = document.createElement('canvas');
+            c.width = imgEl.naturalWidth;
+            c.height = imgEl.naturalHeight;
+            const ctx = c.getContext('2d');
+            ctx.drawImage(imgEl, 0, 0);
+            triggerDownloadDataUrl(c.toDataURL('image/png'), `${fileBase}.png`);
+            return;
+          } catch (e) {}
+        }
+        triggerDownloadDataUrl(qrImageUrl, `${fileBase}.png`);
+        return;
+      }
+
+      if (canvasEl && typeof canvasEl.toDataURL === 'function') {
+        triggerDownloadDataUrl(canvasEl.toDataURL('image/png'), `${fileBase}.png`);
+        return;
+      }
+
+      const ppId = state.cloudConfig.promptpayId || '0812345678';
+      const payload = buildPromptPayPayload(ppId, totalAmount);
+      if (typeof QRCode !== 'undefined' && typeof QRCode.toDataURL === 'function') {
+        QRCode.toDataURL(payload, { width: 320, margin: 2 }, (err, url) => {
+          if (!err && url) {
+            triggerDownloadDataUrl(url, `${fileBase}.png`);
+          } else {
+            showToast('ไม่สามารถสร้างไฟล์ QR Code ได้ครับ');
+          }
+        });
+      }
+    }
+
     function getStatusThai(order) {
-      if (order.isLocalPending) return 'บันทึกแล้ว • กำลังส่งคิว';
-      if (order.status === 'pending_payment') return 'รอตรวจยอดเงิน QR อัตโนมัติ';
+      if (order.isLocalPending) return 'สร้างบิลแล้ว • รอโอน QR / ส่งคิว';
+      if (order.status === 'pending_payment') return 'รอโอนเงิน / ตรวจยอด QR';
       if (order.status === 'pending_cash') return 'รอรับเงินสด';
       if (order.status === 'cooking') return 'กำลังทำ';
       if (order.status === 'ready') return 'เสร็จแล้ว! มารับได้เลย';
@@ -1301,30 +1356,33 @@
           </div>
 
           ${orders.map(o => {
-            const isPendingPay = !o.isLocalPending && o.status === 'pending_payment';
+            const isQrBill = o.payMethod === 'qr';
+            const showQrBox = isQrBill && (o.status === 'pending_payment' || (o.isLocalPending && o.payStatus !== 'paid'));
             const isCashWait = !o.isLocalPending && o.status === 'pending_cash';
             const isReady = !o.isLocalPending && o.status === 'ready';
-            const stepIdx = (isPendingPay || isCashWait || o.isLocalPending) ? 1 : o.status === 'cooking' ? 2 : o.status === 'ready' ? 3 : 4;
+            const stepIdx = (showQrBox || isCashWait || o.isLocalPending) ? 1 : o.status === 'cooking' ? 2 : o.status === 'ready' ? 3 : 4;
             const ppId = state.cloudConfig.promptpayId || '0812345678';
             const qrImageUrl = String(state.cloudConfig.qrImageUrl || '').trim();
-            const qrCanvasId = `orderQr_${String(o.id).replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+            const safeId = String(o.id).replace(/[^a-zA-Z0-9_-]/g, '_');
+            const qrCanvasId = `orderQr_${safeId}`;
+            const qrImgId = `orderQrImg_${safeId}`;
 
-            if (isPendingPay && !qrImageUrl) {
+            if (showQrBox && !qrImageUrl) {
               setTimeout(() => drawQrOnCanvas(qrCanvasId, buildPromptPayPayload(ppId, o.total)), 0);
             }
 
             return `
-              <div class="bg-white rounded-2xl p-3.5 border ${isReady ? 'border-emerald-500 ring-2 ring-emerald-200' : isPendingPay ? 'border-sky-300' : 'border-stone-200'} shadow-xs space-y-3">
+              <div class="bg-white rounded-2xl p-3.5 border ${isReady ? 'border-emerald-500 ring-2 ring-emerald-200' : showQrBox ? 'border-sky-300' : 'border-stone-200'} shadow-xs space-y-3">
                 <div class="flex items-start justify-between gap-2">
                   <div>
                     <div class="flex items-center gap-2 flex-wrap">
-                      <span class="text-base font-extrabold text-stone-900">${o.isLocalPending ? 'รอเลขคิว' : `คิว #${o.queueNo}`}</span>
+                      <span class="text-base font-extrabold text-stone-900">${o.isLocalPending ? 'สร้างบิลแล้ว' : `คิว #${o.queueNo}`}</span>
                       <span class="text-xs font-bold text-amber-900 bg-amber-100 px-2 py-0.5 rounded-full">คุณ ${o.customerName}</span>
                       <span class="text-[11px] text-stone-400">${o.createdAt}</span>
                     </div>
-                    <div class="text-xs font-bold mt-1 ${isReady ? 'text-emerald-600' : isPendingPay ? 'text-sky-700' : (o.isLocalPending || isCashWait) ? 'text-amber-700' : 'text-sky-700'}">
-                      ${o.isLocalPending ? '⏳ บันทึกบิลไว้แล้ว • กำลังส่งเข้าระบบร้าน...' :
-                        isPendingPay ? '📲 รอตรวจยอดเงิน QR อัตโนมัติ (ระบบเช็กให้เองทุกไม่กี่วินาที)' :
+                    <div class="text-xs font-bold mt-1 ${isReady ? 'text-emerald-600' : showQrBox ? 'text-sky-700' : (o.isLocalPending || isCashWait) ? 'text-amber-700' : 'text-sky-700'}">
+                      ${showQrBox ? '📲 สร้างบิล QR แล้ว • สแกนหรือโหลด QR โอนเงินได้เลย' :
+                        o.isLocalPending ? '⏳ บันทึกบิลไว้แล้ว • กำลังส่งเข้าระบบร้าน...' :
                         isReady ? '✅ เสร็จแล้ว! เดินมารับที่จุดรับคิวได้เลย' :
                         isCashWait ? '💵 รอรับเงินสด (ยืนยันแล้วจะเริ่มทำ)' :
                         o.status === 'cooking' ? '🔥 กำลังปรุงอาหารให้คุณ...' : '🎉 รับอาหารเรียบร้อยแล้ว'}
@@ -1336,24 +1394,34 @@
                   </div>
                 </div>
 
-                ${isPendingPay ? `
-                  <div class="bg-sky-50 border border-sky-200 rounded-2xl p-3 flex flex-col items-center space-y-2">
-                    <div class="text-xs font-bold text-sky-950">โอนยอด ${formatBath(o.total)} ไปที่พร้อมเพย์ ${escapeHtml(ppId)}</div>
+                ${showQrBox ? `
+                  <div class="bg-sky-50 border border-sky-200 rounded-2xl p-3 flex flex-col items-center space-y-2.5">
+                    <div class="text-xs font-bold text-sky-950 text-center">
+                      QR Code ชำระเงินยอด ${formatBath(o.total)} (พร้อมเพย์ ${escapeHtml(ppId)})
+                    </div>
                     ${qrImageUrl
-                      ? `<img src="${escapeAttr(qrImageUrl)}" alt="ภาพ QR โค้ดสำหรับโอนเงิน" class="w-40 h-40 object-contain rounded-lg bg-white p-1.5 border border-sky-100" />`
-                      : `<canvas id="${qrCanvasId}" width="160" height="160" class="rounded-lg bg-white p-1.5 border border-sky-100"></canvas>`
+                      ? `<img id="${qrImgId}" src="${escapeAttr(qrImageUrl)}" alt="ภาพ QR โค้ดสำหรับโอนเงิน" class="w-44 h-44 object-contain rounded-lg bg-white p-1.5 border border-sky-100" />`
+                      : `<canvas id="${qrCanvasId}" width="176" height="176" class="rounded-lg bg-white p-1.5 border border-sky-100"></canvas>`
                     }
-                    <p class="text-[11px] text-sky-800 text-center">โอนเสร็จแล้วเปิดหน้านี้ทิ้งไว้ได้เลย ระบบจะเปลี่ยนเป็น "กำลังทำ" ให้เองทันทีที่เงินเข้า</p>
-                    <button type="button" onclick="checkSingleOrderPayment('${escapeAttr(o.id)}', false)"
-                      class="px-3 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold">
-                      ↻ เช็กยอดเงินตอนนี้
-                    </button>
+                    <div class="flex items-center justify-center gap-2 flex-wrap">
+                      <button type="button" onclick="downloadOrderQr('${escapeAttr(o.id)}', '${escapeAttr(o.queueNo)}', ${Number(o.total || 0)})"
+                        class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs">
+                        ⬇️ โหลด QR Code
+                      </button>
+                      ${!o.isLocalPending ? `
+                        <button type="button" onclick="checkSingleOrderPayment('${escapeAttr(o.id)}', false)"
+                          class="px-3 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold">
+                          ↻ เช็กยอดเงิน
+                        </button>
+                      ` : ''}
+                    </div>
+                    <p class="text-[11px] text-sky-800 text-center">โอนเสร็จแล้วเปิดหน้านี้ทิ้งไว้ได้เลย ระบบจะอัปเดตสถานะให้เมื่อยอดเงินเข้าครับ</p>
                   </div>
                 ` : ''}
 
                 <div class="grid grid-cols-4 gap-1 pt-1">
                   ${[
-                    { n: 1, label: isPendingPay ? 'รอเงินเข้า' : 'รับบิล/จ่าย' },
+                    { n: 1, label: showQrBox ? 'รอโอน QR' : 'รับบิล/จ่าย' },
                     { n: 2, label: 'กำลังทำ' },
                     { n: 3, label: 'พร้อมรับ!' },
                     { n: 4, label: 'รับแล้ว' }
@@ -1661,7 +1729,7 @@
           drawQrOnCanvas('promptpayCanvas', payload);
         }
 
-        submitBtn.textContent = 'สร้างบิล QR & รอตรวจยอดเงินอัตโนมัติ';
+        submitBtn.textContent = 'สร้างบิล & แสดง QR Code';
         submitBtn.className = 'w-full py-3.5 rounded-2xl bg-sky-700 hover:bg-sky-800 text-white font-bold text-sm shadow-md transition';
       } else {
         btnCash.className = 'p-3 rounded-2xl border-2 border-amber-600 bg-amber-50/70 text-left transition';
@@ -1757,7 +1825,7 @@
       closeCheckoutModal();
       renderAll();
       showToast(isQr
-        ? `สร้างบิล QR คุณ ${customerName} แล้ว ระบบกำลังออกคิวและรอตรวจยอดเงินเข้า...`
+        ? `สร้างบิล QR คุณ ${customerName} แล้ว ขึ้น QR Code และปุ่มโหลดให้แล้วครับ`
         : `บันทึกบิลเงินสดคุณ ${customerName} แล้ว กำลังออกเลขคิว...`);
 
       await flushPendingOutbox();
