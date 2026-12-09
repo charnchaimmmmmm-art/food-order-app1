@@ -102,6 +102,7 @@
                 <span id="optBestBadge" class="hidden text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">🔥 ขายดี/แนะนำ</span>
               </div>
               <p id="optBasePrice" class="text-sm font-semibold text-amber-700"></p>
+              <p id="optStockHint" class="text-[11px] font-semibold text-stone-500 mt-0.5"></p>
             </div>
           </div>
           <button onclick="closeOptionModal()" class="w-8 h-8 rounded-full bg-stone-100 text-stone-600 flex items-center justify-center text-sm font-bold shrink-0">✕</button>
@@ -182,7 +183,7 @@
             <button type="button" onclick="selectPayMethod('qr')" id="payBtnQr"
               class="p-3 rounded-2xl border-2 border-amber-600 bg-amber-50/70 text-left transition">
               <div class="font-bold text-xs text-amber-900">📲 PromptPay QR</div>
-              <div class="text-[11px] text-amber-800/80 mt-0.5">กดสร้างบิลแล้วขึ้น QR และปุ่มโหลด</div>
+              <div class="text-[11px] text-amber-800/80 mt-0.5">สร้างบิลแล้วแสดง QR 1 ครั้ง</div>
             </button>
             <button type="button" onclick="selectPayMethod('cash')" id="payBtnCash"
               class="p-3 rounded-2xl border border-stone-200 bg-white text-left transition">
@@ -192,24 +193,14 @@
           </div>
         </div>
 
-        <div id="qrPaymentBox" class="bg-sky-50 border border-sky-200 rounded-2xl p-3.5 mb-4">
-          <div class="flex items-center justify-between gap-2 mb-2">
-            <div>
-              <div class="text-xs font-bold text-sky-950">สแกน PromptPay ชำระเงิน</div>
-              <div id="qrPromptPayInfo" class="text-[11px] text-sky-800">พร้อมเพย์: 0812345678</div>
-            </div>
-            <span class="text-xs font-bold bg-sky-700 text-white px-2.5 py-1 rounded-full" id="qrAmountTag">฿0</span>
+        <div id="qrPaymentBox" class="bg-sky-50 border border-sky-200 rounded-2xl p-3.5 mb-4 text-xs text-sky-950 space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-bold">📲 ชำระผ่าน PromptPay QR</span>
+            <span class="text-xs font-bold bg-sky-700 text-white px-2.5 py-0.5 rounded-full" id="qrAmountTag">฿0</span>
           </div>
-
-          <div class="flex flex-col items-center bg-white rounded-xl p-3 border border-sky-100">
-            <img id="customQrImg" src="" alt="ภาพ QR โค้ดสำหรับโอนเงิน"
-              class="hidden w-44 h-44 object-contain rounded-lg border border-stone-100"
-              onerror="this.classList.add('hidden'); document.getElementById('promptpayCanvas').classList.remove('hidden');" />
-            <canvas id="promptpayCanvas" width="180" height="180" class="rounded-lg"></canvas>
-            <p class="text-[11px] text-stone-600 mt-2 text-center leading-relaxed">
-              กดสร้างบิลเพื่อเปิด QR Code ของบิลและโหลดเก็บไว้ในเครื่องได้เลยครับ
-            </p>
-          </div>
+          <p id="qrPromptPayInfo" class="text-[11px] text-sky-800 leading-relaxed">
+            กดปุ่ม "สร้างบิล & แสดง QR Code" ด้านล่าง ระบบจะสร้างบิลและแสดง QR Code ของบิลนี้ให้สแกน/ดาวน์โหลดทันทีครับ
+          </p>
         </div>
 
         <div id="cashPaymentBox" class="hidden bg-amber-50 border border-amber-200 rounded-2xl p-3.5 mb-4 text-xs text-amber-950 space-y-1">
@@ -223,6 +214,44 @@
           class="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-md transition">
           ยืนยันสั่งอาหาร
         </button>
+      </div>
+    </div>
+
+    <!-- Single-Shown QR Bill Modal (Shown once right after creating a QR bill) -->
+    <div id="qrBillModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px] flex items-center justify-center p-4">
+      <div class="w-full max-w-sm bg-white rounded-3xl p-4 shadow-2xl space-y-3.5 text-center">
+        <div class="flex items-center justify-between border-b border-stone-100 pb-2.5">
+          <span class="text-xs font-bold text-sky-900 bg-sky-100 px-2.5 py-1 rounded-full">QR Code ชำระเงินของบิลนี้</span>
+          <button onclick="dismissQrBillModal()" class="w-8 h-8 rounded-full bg-stone-100 text-stone-600 flex items-center justify-center text-xs font-bold">✕</button>
+        </div>
+
+        <div>
+          <div id="qrBillQueueTitle" class="text-base font-extrabold text-stone-900">บิลชำระเงิน</div>
+          <div id="qrBillCustomerInfo" class="text-xs text-stone-600 mt-0.5"></div>
+          <div id="qrBillPromptPayText" class="text-[11px] font-semibold text-sky-800 mt-1"></div>
+          <div id="qrBillAmountText" class="text-xl font-extrabold text-amber-700 mt-1">฿0</div>
+        </div>
+
+        <div class="flex flex-col items-center bg-sky-50/70 rounded-2xl p-3 border border-sky-200">
+          <img id="qrBillCustomImg" src="" alt="ภาพ QR โค้ดสำหรับโอนเงิน"
+            class="hidden w-48 h-48 object-contain rounded-xl bg-white p-1.5 border border-sky-100"
+            onerror="this.classList.add('hidden'); document.getElementById('qrBillCanvas').classList.remove('hidden');" />
+          <canvas id="qrBillCanvas" width="192" height="192" class="rounded-xl bg-white p-1.5 border border-sky-100"></canvas>
+          <p class="text-[11px] text-stone-600 mt-2 leading-relaxed">
+            ระบบแสดง QR Code ของบิลนี้ให้แล้ว สามารถสแกนหรือโหลดเก็บไว้ในเครื่องได้เลยครับ
+          </p>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="downloadActiveQrBill()"
+            class="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs">
+            ⬇️ โหลด QR Code
+          </button>
+          <button type="button" onclick="dismissQrBillModal()"
+            class="py-2.5 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold shadow-xs">
+            เสร็จสิ้น / ปิด QR
+          </button>
+        </div>
       </div>
     </div>
 
@@ -246,18 +275,26 @@
               class="w-full px-3 py-2 text-xs rounded-xl border border-stone-300" />
           </div>
         </div>
-        <div class="grid grid-cols-2 gap-2">
+        <div class="grid grid-cols-3 gap-2">
           <div>
             <label class="block text-[10px] font-bold text-stone-600 mb-1">ราคา (บาท) *</label>
             <input id="editMenuPrice" type="number" min="0" step="1" placeholder="60"
               class="w-full px-3 py-2 text-xs rounded-xl border border-stone-300" />
           </div>
           <div>
+            <label class="block text-[10px] font-bold text-stone-600 mb-1">Limit จำนวน</label>
+            <input id="editMenuLimitQty" type="number" min="0" step="1" placeholder="ไม่จำกัด"
+              class="w-full px-3 py-2 text-xs rounded-xl border border-stone-300" />
+          </div>
+          <div>
             <label class="block text-[10px] font-bold text-stone-600 mb-1">หมวดหมู่</label>
             <select id="editMenuCategory"
-              class="w-full px-2.5 py-2 text-xs rounded-xl border border-stone-300 bg-white"></select>
+              class="w-full px-2 py-2 text-xs rounded-xl border border-stone-300 bg-white"></select>
           </div>
         </div>
+        <p class="text-[10px] text-stone-500 -mt-1">
+          * ใส่ตัวเลข Limit จำนวน (เช่น 10) เมื่อออเดอร์ครบตามจำนวนที่ตั้งไว้ ระบบจะขึ้น "ของหมด" อัตโนมัติ (เว้นว่าง = ไม่จำกัด)
+        </p>
 
         <label class="flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-xs font-bold text-amber-950 cursor-pointer">
           <input id="editMenuBestSeller" type="checkbox" class="rounded text-amber-600" />
@@ -329,6 +366,7 @@
     const OUTBOX_KEY = 'thai_food_pending_outbox_v2';
     const MENU_OPT_OVERRIDES_KEY = 'thai_food_menu_opt_overrides_v1';
     const MENU_ORDER_OVERRIDE_KEY = 'thai_food_menu_order_override_v1';
+    const SHOWN_QR_BILLS_KEY = 'thai_food_shown_qr_bills_v1';
     const STAFF_UNLOCK_KEY = 'thai_food_staff_unlocked_v3';
     const STAFF_PIN_SESSION_KEY = 'thai_food_staff_pin_v3';
     const DEFAULT_LOCAL_PIN = '1234';
@@ -347,11 +385,39 @@
     let activeMutations = 0;
     let isFlushingOutbox = false;
     let isComposingText = false;
+    let activeQrBillData = null;
 
     let menuOptionOverrides = loadMenuOptionOverrides();
     let menuOrderOverride = loadMenuOrderOverride();
+    let shownQrBills = loadShownQrBills();
     let state = loadState();
     let pendingOutbox = loadOutbox();
+
+    function loadShownQrBills() {
+      try {
+        const raw = localStorage.getItem(SHOWN_QR_BILLS_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed.map(String) : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function markQrBillShown(billId) {
+      if (!billId) return;
+      const key = String(billId);
+      if (!shownQrBills.includes(key)) {
+        shownQrBills.push(key);
+        if (shownQrBills.length > 100) shownQrBills.shift();
+        try {
+          localStorage.setItem(SHOWN_QR_BILLS_KEY, JSON.stringify(shownQrBills));
+        } catch (e) {}
+      }
+    }
+
+    function hasShownQrBill(billId) {
+      return shownQrBills.includes(String(billId || ''));
+    }
 
     function parseBool(val, fallback = true) {
       if (val === undefined || val === null || val === '') return fallback;
@@ -361,6 +427,43 @@
       if (str === 'false' || str === '0' || str === 'no' || str === 'off') return false;
       if (str === 'true' || str === '1' || str === 'yes' || str === 'on') return true;
       return fallback;
+    }
+
+    function parseLimitQty(val) {
+      if (val === undefined || val === null || val === '') return null;
+      const num = Number(val);
+      if (!Number.isFinite(num) || num <= 0) return null;
+      return Math.floor(num);
+    }
+
+    function getOrderedQtyForMenu(item) {
+      if (!item) return 0;
+      let total = 0;
+      for (const ord of (state.orders || [])) {
+        if (!ord || ord.status === 'cancelled') continue;
+        for (const it of (ord.items || [])) {
+          const matchById = item.id && it.menuId && String(it.menuId) === String(item.id);
+          const matchByName = !it.menuId && item.name && String(it.name).trim() === String(it.name || '').trim() && String(it.name).trim() === String(item.name).trim();
+          if (matchById || matchByName) {
+            total += Number(it.qty || 0);
+          }
+        }
+      }
+      return total;
+    }
+
+    function getRemainingStock(item) {
+      const limit = parseLimitQty(item?.limitQty);
+      if (limit === null) return null;
+      const ordered = getOrderedQtyForMenu(item);
+      return Math.max(0, limit - ordered);
+    }
+
+    function isItemAvailableNow(item) {
+      if (!parseBool(item?.available, true)) return false;
+      const rem = getRemainingStock(item);
+      if (rem !== null && rem <= 0) return false;
+      return true;
     }
 
     function loadMenuOptionOverrides() {
@@ -534,9 +637,11 @@
       const useAddons = (ov && ov.useAddons !== undefined)
         ? parseBool(ov.useAddons, true)
         : parseBool(m?.useAddons, true);
+      const limitQty = parseLimitQty(m?.limitQty);
 
       return {
         ...m,
+        limitQty,
         bestSeller: parseBool(m?.bestSeller, false),
         useSpicy,
         useAddons,
@@ -676,6 +781,23 @@
               state.orders.unshift(res.order);
             }
             state.myOrderIds = state.myOrderIds.map(id => id === job.tempId ? res.order.id : id);
+
+            // Transfer shown-QR tracking from tempId to real order.id if it was shown once
+            if (hasShownQrBill(job.tempId)) {
+              markQrBillShown(res.order.id);
+            }
+            if (activeQrBillData && activeQrBillData.id === job.tempId) {
+              activeQrBillData = {
+                ...activeQrBillData,
+                id: res.order.id,
+                queueNo: res.order.queueNo || activeQrBillData.queueNo
+              };
+              const qTitle = document.getElementById('qrBillQueueTitle');
+              if (qTitle && res.order.queueNo) {
+                qTitle.textContent = `คิว #${res.order.queueNo}`;
+              }
+            }
+
             saveState();
             if (!isUserActivelyTyping()) renderAll();
             if (res.order.status === 'pending_payment') {
@@ -710,6 +832,9 @@
             if (!isUserActivelyTyping()) renderAll();
           }
           if (json.paid) {
+            if (activeQrBillData && activeQrBillData.id === orderId) {
+              dismissQrBillModal();
+            }
             showToast(`💳 ตรวจพบยอดเงินคิว #${json.order?.queueNo || ''} แล้ว ส่งเข้าห้องครัวแล้วครับ`);
           } else if (!silent) {
             showToast('กำลังรอตรวจยอดเงินเข้า ลองโอนตามยอดแล้วระบบจะอัปเดตให้เองครับ');
@@ -813,7 +938,8 @@
         const modalOpen =
           !document.getElementById('optionModal')?.classList.contains('hidden') ||
           !document.getElementById('checkoutModal')?.classList.contains('hidden') ||
-          !document.getElementById('editMenuModal')?.classList.contains('hidden');
+          !document.getElementById('editMenuModal')?.classList.contains('hidden') ||
+          !document.getElementById('qrBillModal')?.classList.contains('hidden');
         if (!modalOpen && activeMutations === 0) {
           syncFromCloud(true);
         }
@@ -1191,7 +1317,7 @@
 
     function getMyOrdersOnly() {
       const idSet = new Set(state.myOrderIds || []);
-      return state.orders.filter(o => idSet.has(o.id));
+      return state.orders.filter(o => idSet.has(o.id) && o.status !== 'cancelled');
     }
 
     function normalizeNameKey(rawName) {
@@ -1202,7 +1328,7 @@
       const key = normalizeNameKey(rawName);
       if (!key) return [];
       return state.orders.filter(
-        o => o.status !== 'picked_up' && normalizeNameKey(o.customerName) === key
+        o => o.status !== 'picked_up' && o.status !== 'cancelled' && normalizeNameKey(o.customerName) === key
       );
     }
 
@@ -1309,12 +1435,52 @@
       showToast('ดาวน์โหลด QR Code แล้วครับ');
     }
 
-    function downloadOrderQr(orderId, queueNo, totalAmount) {
-      const safeId = String(orderId).replace(/[^a-zA-Z0-9_-]/g, '_');
-      const fileBase = `QR-${queueNo || 'Order'}-${Number(totalAmount || 0)}บาท`;
+    function openSingleQrBillModal(billInfo) {
+      if (!billInfo || !billInfo.id) return;
+      if (hasShownQrBill(billInfo.id)) return;
+
+      activeQrBillData = { ...billInfo };
+      markQrBillShown(billInfo.id);
+
+      const ppId = state.cloudConfig.promptpayId || '0812345678';
       const qrImageUrl = String(state.cloudConfig.qrImageUrl || '').trim();
-      const imgEl = document.getElementById(`orderQrImg_${safeId}`);
-      const canvasEl = document.getElementById(`orderQr_${safeId}`);
+      const total = Number(billInfo.total || 0);
+
+      document.getElementById('qrBillQueueTitle').textContent = billInfo.queueNo ? `คิว #${billInfo.queueNo}` : 'สร้างบิลสำเร็จ';
+      document.getElementById('qrBillCustomerInfo').textContent = `คุณ ${billInfo.customerName || '-'}`;
+      document.getElementById('qrBillPromptPayText').textContent = `พร้อมเพย์: ${ppId}`;
+      document.getElementById('qrBillAmountText').textContent = formatBath(total);
+
+      const customImg = document.getElementById('qrBillCustomImg');
+      const canvas = document.getElementById('qrBillCanvas');
+
+      if (qrImageUrl) {
+        customImg.src = qrImageUrl;
+        customImg.classList.remove('hidden');
+        canvas.classList.add('hidden');
+      } else {
+        customImg.removeAttribute('src');
+        customImg.classList.add('hidden');
+        canvas.classList.remove('hidden');
+        const payload = buildPromptPayPayload(ppId, total);
+        setTimeout(() => drawQrOnCanvas('qrBillCanvas', payload), 0);
+      }
+
+      document.getElementById('qrBillModal').classList.remove('hidden');
+    }
+
+    function dismissQrBillModal() {
+      document.getElementById('qrBillModal').classList.add('hidden');
+      activeQrBillData = null;
+      renderAll();
+    }
+
+    function downloadActiveQrBill() {
+      if (!activeQrBillData) return;
+      const fileBase = `QR-${activeQrBillData.queueNo || 'Bill'}-${Number(activeQrBillData.total || 0)}บาท`;
+      const qrImageUrl = String(state.cloudConfig.qrImageUrl || '').trim();
+      const imgEl = document.getElementById('qrBillCustomImg');
+      const canvasEl = document.getElementById('qrBillCanvas');
 
       if (qrImageUrl) {
         if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
@@ -1338,7 +1504,7 @@
       }
 
       const ppId = state.cloudConfig.promptpayId || '0812345678';
-      const payload = buildPromptPayPayload(ppId, totalAmount);
+      const payload = buildPromptPayPayload(ppId, activeQrBillData.total);
       if (typeof QRCode !== 'undefined' && typeof QRCode.toDataURL === 'function') {
         QRCode.toDataURL(payload, { width: 320, margin: 2 }, (err, url) => {
           if (!err && url) {
@@ -1351,7 +1517,7 @@
     }
 
     function getStatusThai(order) {
-      if (order.isLocalPending) return 'สร้างบิลแล้ว • รอโอน QR / ส่งคิว';
+      if (order.isLocalPending) return 'สร้างบิลแล้ว • รอส่งคิว';
       if (order.status === 'pending_payment') return 'รอโอนเงิน / ตรวจยอด QR';
       if (order.status === 'pending_cash') return 'รอรับเงินสด';
       if (order.status === 'cooking') return 'กำลังทำ';
@@ -1538,31 +1704,41 @@
           </div>
 
           <div class="p-3.5 space-y-2.5">
-            ${filteredMenu.length ? filteredMenu.map(item => `
-              <div class="bg-white rounded-2xl p-3 border border-stone-200/80 shadow-2xs flex items-center justify-between gap-3 ${item.available ? '' : 'opacity-60'}">
+            ${filteredMenu.length ? filteredMenu.map(rawItem => {
+              const item = normalizeMenuItem(rawItem);
+              const availableNow = isItemAvailableNow(item);
+              const remStock = getRemainingStock(item);
+              const limitVal = parseLimitQty(item.limitQty);
+
+              return `
+              <div class="bg-white rounded-2xl p-3 border border-stone-200/80 shadow-2xs flex items-center justify-between gap-3 ${availableNow ? '' : 'opacity-60'}">
                 <div class="flex items-center gap-3 min-w-0">
                   ${renderMenuThumb(item)}
                   <div class="min-w-0">
                     <div class="flex items-center gap-1.5 flex-wrap">
                       <h3 class="font-bold text-sm text-stone-900 truncate">${item.name}</h3>
                       ${item.bestSeller ? `<span class="text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full shrink-0">🔥 ขายดี</span>` : ''}
-                      ${!item.available ? `<span class="text-[10px] font-bold bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full shrink-0">หมด</span>` : ''}
+                      ${!availableNow ? `<span class="text-[10px] font-bold bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full shrink-0">ของหมด</span>` : ''}
                     </div>
                     <p class="text-[11px] text-stone-500 line-clamp-1 mt-0.5">${item.desc || ''}</p>
-                    <div class="text-sm font-bold text-amber-700 mt-1">${formatBath(item.price)}</div>
+                    <div class="flex items-center gap-2 mt-1 flex-wrap">
+                      <span class="text-sm font-bold text-amber-700">${formatBath(item.price)}</span>
+                      ${limitVal !== null && availableNow ? `<span class="text-[10px] font-semibold text-stone-500 bg-stone-100 px-2 py-0.5 rounded-full">เหลือ ${remStock} / ${limitVal}</span>` : ''}
+                    </div>
                   </div>
                 </div>
 
-                ${item.available ? `
+                ${availableNow ? `
                   <button onclick="openOptionModal('${item.id}')"
                     class="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 active:scale-95 text-white text-xs font-bold shrink-0 shadow-xs transition">
                     + เลือก
                   </button>
                 ` : `
-                  <span class="px-2.5 py-1.5 rounded-xl bg-stone-100 text-stone-400 text-xs font-semibold shrink-0">ของหมด</span>
+                  <span class="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold shrink-0">ของหมด</span>
                 `}
               </div>
-            `).join('') : `
+            `;
+            }).join('') : `
               <div class="bg-white rounded-2xl p-8 text-center border border-stone-200 text-xs text-stone-500 space-y-2">
                 <div>${state.selectedCategory === 'แนะนำ/ขายดี' ? 'ยังไม่ได้ตั้งเมนูแนะนำหรือเมนูขายดีครับ' : 'ยังไม่มีเมนูอาหารในหมวดนี้ครับ'}</div>
                 ${!getApiUrl() ? `<div class="text-[11px] text-amber-700">กรุณาเชื่อมระบบกลางในหน้าตั้งค่า (แตะชื่อร้าน 5 ครั้ง) เพื่อดึงรายการเมนูและราคาครับ</div>` : ''}
@@ -1598,22 +1774,13 @@
 
           ${orders.map(o => {
             const isQrBill = o.payMethod === 'qr';
-            const showQrBox = isQrBill && (o.status === 'pending_payment' || (o.isLocalPending && o.payStatus !== 'paid'));
+            const isWaitingPay = isQrBill && (o.status === 'pending_payment' || (o.isLocalPending && o.payStatus !== 'paid'));
             const isCashWait = !o.isLocalPending && o.status === 'pending_cash';
             const isReady = !o.isLocalPending && o.status === 'ready';
-            const stepIdx = (showQrBox || isCashWait || o.isLocalPending) ? 1 : o.status === 'cooking' ? 2 : o.status === 'ready' ? 3 : 4;
-            const ppId = state.cloudConfig.promptpayId || '0812345678';
-            const qrImageUrl = String(state.cloudConfig.qrImageUrl || '').trim();
-            const safeId = String(o.id).replace(/[^a-zA-Z0-9_-]/g, '_');
-            const qrCanvasId = `orderQr_${safeId}`;
-            const qrImgId = `orderQrImg_${safeId}`;
-
-            if (showQrBox && !qrImageUrl) {
-              setTimeout(() => drawQrOnCanvas(qrCanvasId, buildPromptPayPayload(ppId, o.total)), 0);
-            }
+            const stepIdx = (isWaitingPay || isCashWait || o.isLocalPending) ? 1 : o.status === 'cooking' ? 2 : o.status === 'ready' ? 3 : 4;
 
             return `
-              <div class="bg-white rounded-2xl p-3.5 border ${isReady ? 'border-emerald-500 ring-2 ring-emerald-200' : showQrBox ? 'border-sky-300' : 'border-stone-200'} shadow-xs space-y-3">
+              <div class="bg-white rounded-2xl p-3.5 border ${isReady ? 'border-emerald-500 ring-2 ring-emerald-200' : 'border-stone-200'} shadow-xs space-y-3">
                 <div class="flex items-start justify-between gap-2">
                   <div>
                     <div class="flex items-center gap-2 flex-wrap">
@@ -1621,8 +1788,8 @@
                       <span class="text-xs font-bold text-amber-900 bg-amber-100 px-2 py-0.5 rounded-full">คุณ ${o.customerName}</span>
                       <span class="text-[11px] text-stone-400">${o.createdAt}</span>
                     </div>
-                    <div class="text-xs font-bold mt-1 ${isReady ? 'text-emerald-600' : showQrBox ? 'text-sky-700' : (o.isLocalPending || isCashWait) ? 'text-amber-700' : 'text-sky-700'}">
-                      ${showQrBox ? '📲 สร้างบิล QR แล้ว • สแกนหรือโหลด QR โอนเงินได้เลย' :
+                    <div class="text-xs font-bold mt-1 ${isReady ? 'text-emerald-600' : isWaitingPay ? 'text-sky-700' : (o.isLocalPending || isCashWait) ? 'text-amber-700' : 'text-sky-700'}">
+                      ${isWaitingPay ? '📲 สร้างบิล QR แล้ว • รอตรวจยอดเงินเข้า' :
                         o.isLocalPending ? '⏳ บันทึกบิลไว้แล้ว • กำลังส่งเข้าระบบร้าน...' :
                         isReady ? '✅ เสร็จแล้ว! เดินมารับที่จุดรับคิวได้เลย' :
                         isCashWait ? '💵 รอรับเงินสด (ยืนยันแล้วจะเริ่มทำ)' :
@@ -1635,34 +1802,19 @@
                   </div>
                 </div>
 
-                ${showQrBox ? `
-                  <div class="bg-sky-50 border border-sky-200 rounded-2xl p-3 flex flex-col items-center space-y-2.5">
-                    <div class="text-xs font-bold text-sky-950 text-center">
-                      QR Code ชำระเงินยอด ${formatBath(o.total)} (พร้อมเพย์ ${escapeHtml(ppId)})
-                    </div>
-                    ${qrImageUrl
-                      ? `<img id="${qrImgId}" src="${escapeAttr(qrImageUrl)}" alt="ภาพ QR โค้ดสำหรับโอนเงิน" class="w-44 h-44 object-contain rounded-lg bg-white p-1.5 border border-sky-100" />`
-                      : `<canvas id="${qrCanvasId}" width="176" height="176" class="rounded-lg bg-white p-1.5 border border-sky-100"></canvas>`
-                    }
-                    <div class="flex items-center justify-center gap-2 flex-wrap">
-                      <button type="button" onclick="downloadOrderQr('${escapeAttr(o.id)}', '${escapeAttr(o.queueNo)}', ${Number(o.total || 0)})"
-                        class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs">
-                        ⬇️ โหลด QR Code
-                      </button>
-                      ${!o.isLocalPending ? `
-                        <button type="button" onclick="checkSingleOrderPayment('${escapeAttr(o.id)}', false)"
-                          class="px-3 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold">
-                          ↻ เช็กยอดเงิน
-                        </button>
-                      ` : ''}
-                    </div>
-                    <p class="text-[11px] text-sky-800 text-center">โอนเสร็จแล้วเปิดหน้านี้ทิ้งไว้ได้เลย ระบบจะอัปเดตสถานะให้เมื่อยอดเงินเข้าครับ</p>
+                ${isWaitingPay && !o.isLocalPending ? `
+                  <div class="flex items-center justify-between gap-2 bg-sky-50 border border-sky-200 rounded-xl px-3 py-2 text-xs">
+                    <span class="text-sky-900 font-medium">โอนแล้วระบบจะอัปเดตให้เอง</span>
+                    <button type="button" onclick="checkSingleOrderPayment('${escapeAttr(o.id)}', false)"
+                      class="px-2.5 py-1 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-[11px] font-bold shrink-0">
+                      ↻ เช็กยอดเงิน
+                    </button>
                   </div>
                 ` : ''}
 
                 <div class="grid grid-cols-4 gap-1 pt-1">
                   ${[
-                    { n: 1, label: showQrBox ? 'รอโอน QR' : 'รับบิล/จ่าย' },
+                    { n: 1, label: isWaitingPay ? 'รอโอน QR' : 'รับบิล/จ่าย' },
                     { n: 2, label: 'กำลังทำ' },
                     { n: 3, label: 'พร้อมรับ!' },
                     { n: 4, label: 'รับแล้ว' }
@@ -1717,10 +1869,30 @@
       saveState();
     }
 
+    function getCartQtyForMenu(menuId) {
+      return state.cart
+        .filter(c => String(c.menuId) === String(menuId))
+        .reduce((sum, c) => sum + Number(c.qty || 0), 0);
+    }
+
+    function getMaxSelectableQtyForModal(item) {
+      const rem = getRemainingStock(item);
+      if (rem === null) return 99;
+      const inCart = getCartQtyForMenu(item.id);
+      return Math.max(0, rem - inCart);
+    }
+
     function openOptionModal(menuId) {
       const rawItem = state.menu.find(m => m.id === menuId);
-      if (!rawItem || !rawItem.available) return;
+      if (!rawItem || !isItemAvailableNow(rawItem)) return;
       const item = normalizeMenuItem(rawItem);
+      const maxQty = getMaxSelectableQtyForModal(item);
+      if (maxQty <= 0) {
+        showToast(`เมนู "${item.name}" ครบจำนวน limit แล้วครับ`);
+        renderAll();
+        return;
+      }
+
       modalItem = item;
       modalQty = 1;
 
@@ -1736,6 +1908,18 @@
       const bestBadge = document.getElementById('optBestBadge');
       if (bestBadge) bestBadge.classList.toggle('hidden', !item.bestSeller);
       document.getElementById('optBasePrice').textContent = `ราคาเริ่มต้น ${formatBath(item.price)}`;
+
+      const stockHint = document.getElementById('optStockHint');
+      const rem = getRemainingStock(item);
+      const inCart = getCartQtyForMenu(item.id);
+      if (stockHint) {
+        if (rem !== null) {
+          stockHint.textContent = `จำกัด ${item.limitQty} ที่ • คงเหลือ ${rem} ที่${inCart > 0 ? ` (ในตะกร้า ${inCart})` : ''}`;
+        } else {
+          stockHint.textContent = '';
+        }
+      }
+
       document.getElementById('optNote').value = '';
 
       renderOptionChoices();
@@ -1817,7 +2001,14 @@
     }
 
     function changeModalQty(delta) {
-      modalQty = Math.max(1, modalQty + delta);
+      const maxAllowed = modalItem ? Math.max(1, getMaxSelectableQtyForModal(modalItem)) : 99;
+      const next = modalQty + delta;
+      if (next > maxAllowed) {
+        showToast(`สั่งได้สูงสุดอีก ${maxAllowed} ที่ตาม limit ครับ`);
+        modalQty = maxAllowed;
+      } else {
+        modalQty = Math.max(1, next);
+      }
       renderOptionChoices();
     }
 
@@ -1835,6 +2026,17 @@
 
     function confirmAddItem() {
       if (!modalItem) return;
+      const maxAllowed = getMaxSelectableQtyForModal(modalItem);
+      if (maxAllowed <= 0) {
+        showToast(`เมนู "${modalItem.name}" ครบจำนวน limit แล้วครับ`);
+        closeOptionModal();
+        renderAll();
+        return;
+      }
+      if (modalQty > maxAllowed) {
+        modalQty = maxAllowed;
+      }
+
       const allowSpicy = canItemUseSpicy(modalItem);
       const allowAddons = canItemUseAddons(modalItem);
       const itemAddons = getAddonsForItem(modalItem);
@@ -1986,24 +2188,9 @@
         cashBox.classList.add('hidden');
 
         const ppId = String(state.cloudConfig.promptpayId || '0812345678').trim();
-        const qrImageUrl = String(state.cloudConfig.qrImageUrl || '').trim();
-        const customQrImg = document.getElementById('customQrImg');
-        const promptpayCanvas = document.getElementById('promptpayCanvas');
-
-        document.getElementById('qrPromptPayInfo').textContent = `พร้อมเพย์: ${ppId}`;
         document.getElementById('qrAmountTag').textContent = formatBath(total);
-
-        if (qrImageUrl) {
-          customQrImg.src = qrImageUrl;
-          customQrImg.classList.remove('hidden');
-          promptpayCanvas.classList.add('hidden');
-        } else {
-          customQrImg.removeAttribute('src');
-          customQrImg.classList.add('hidden');
-          promptpayCanvas.classList.remove('hidden');
-          const payload = buildPromptPayPayload(ppId, total);
-          drawQrOnCanvas('promptpayCanvas', payload);
-        }
+        document.getElementById('qrPromptPayInfo').textContent =
+          `พร้อมเพย์ ${ppId} • กดสร้างบิลด้านล่างเพื่อแสดง QR Code ของบิลนี้ครั้งเดียว (ลดความสับสน)`;
 
         submitBtn.textContent = 'สร้างบิล & แสดง QR Code';
         submitBtn.className = 'w-full py-3.5 rounded-2xl bg-sky-700 hover:bg-sky-800 text-white font-bold text-sm shadow-md transition';
@@ -2042,6 +2229,19 @@
         return;
       }
 
+      // Check stock limits before submitting
+      for (const c of state.cart) {
+        const menuItem = state.menu.find(m => String(m.id) === String(c.menuId));
+        if (menuItem) {
+          const rem = getRemainingStock(menuItem);
+          const cartQtyForMenu = getCartQtyForMenu(menuItem.id);
+          if (!parseBool(menuItem.available, true) || (rem !== null && cartQtyForMenu > rem)) {
+            showToast(`"${menuItem.name}" เหลือไม่พอหรือของหมดแล้ว กรุณาตรวจสอบตะกร้าครับ`);
+            return;
+          }
+        }
+      }
+
       const dupes = findActiveDuplicateNameOrders(customerName);
       if (dupes.length > 0) {
         const suggested = suggestUniqueCustomerName(customerName);
@@ -2063,6 +2263,7 @@
       const orderPayload = {
         customerName,
         items: state.cart.map(c => ({
+          menuId: c.menuId,
           name: c.name,
           qty: c.qty,
           price: c.price,
@@ -2100,9 +2301,17 @@
 
       closeCheckoutModal();
       renderAll();
-      showToast(isQr
-        ? `สร้างบิล QR คุณ ${customerName} แล้ว ขึ้น QR Code และปุ่มโหลดให้แล้วครับ`
-        : `บันทึกบิลเงินสดคุณ ${customerName} แล้ว กำลังออกเลขคิว...`);
+
+      if (isQr) {
+        openSingleQrBillModal({
+          id: tempId,
+          queueNo: '',
+          customerName,
+          total
+        });
+      } else {
+        showToast(`บันทึกบิลเงินสดคุณ ${customerName} แล้ว กำลังออกเลขคิว...`);
+      }
 
       await flushPendingOutbox();
     }
@@ -2348,8 +2557,8 @@
           <div class="bg-white rounded-2xl p-3.5 border border-stone-200 space-y-3">
             <div class="flex items-center justify-between gap-2">
               <div>
-                <h3 class="font-bold text-sm text-stone-900">จัดการลำดับเมนู แนะนำ/ขายดี และราคา (${state.menu.length})</h3>
-                <p class="text-[11px] text-stone-500">กดปุ่ม ↑ ↓ เพื่อขยับลำดับเมนูอาหารบนหน้าลูกค้าได้ทันที</p>
+                <h3 class="font-bold text-sm text-stone-900">จัดการลำดับเมนู Limit แนะนำ/ขายดี และราคา (${state.menu.length})</h3>
+                <p class="text-[11px] text-stone-500">ตั้ง Limit จำนวนได้ • ครบโควตาแล้วขึ้น "ของหมด" อัตโนมัติ</p>
               </div>
               <button onclick="openAddMenuModal()"
                 class="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shrink-0">
@@ -2365,6 +2574,11 @@
                 const hasCustomAddons = Array.isArray(m.customAddons) && m.customAddons.length > 0;
                 const isFirst = idx === 0;
                 const isLast = idx === state.menu.length - 1;
+                const limitVal = parseLimitQty(m.limitQty);
+                const orderedQty = getOrderedQtyForMenu(m);
+                const remStock = getRemainingStock(m);
+                const availableNow = isItemAvailableNow(m);
+
                 return `
                 <div class="rounded-2xl p-3 border border-stone-200 bg-stone-50/60 space-y-2">
                   <div class="flex items-center justify-between gap-2">
@@ -2375,8 +2589,8 @@
                         <div class="flex items-center gap-1.5 flex-wrap">
                           <span class="font-bold text-xs text-stone-900 truncate">${m.name}</span>
                           ${m.bestSeller ? `<span class="text-[10px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full">🔥 ขายดี</span>` : ''}
-                          <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full ${itemSpicy ? 'bg-rose-100 text-rose-800' : 'bg-stone-200 text-stone-600'}">${itemSpicy ? '🌶️ เผ็ดได้' : '🌶️ ปิดเผ็ด'}</span>
-                          <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full ${itemAddonsEnabled ? 'bg-emerald-100 text-emerald-800' : 'bg-stone-200 text-stone-600'}">${itemAddonsEnabled ? (hasCustomAddons ? `🥗 เสริมเฉพาะ (${m.customAddons.length})` : '🥗 เสริมได้') : '🥗 ปิดเสริม'}</span>
+                          ${!availableNow ? `<span class="text-[10px] font-bold bg-rose-100 text-rose-700 px-1.5 py-0.5 rounded-full">ของหมด</span>` : ''}
+                          ${limitVal !== null ? `<span class="text-[10px] font-bold bg-sky-100 text-sky-900 px-1.5 py-0.5 rounded-full">Limit ${orderedQty}/${limitVal} (เหลือ ${remStock})</span>` : ''}
                         </div>
                         <div class="text-[11px] font-semibold text-amber-700">${formatBath(m.price)} <span class="text-stone-400 font-normal">• ${m.category}</span></div>
                       </div>
@@ -2396,6 +2610,10 @@
                     </div>
                   </div>
                   <div class="flex items-center justify-end gap-1.5 flex-wrap">
+                    <button type="button" onclick="quickSetMenuLimit('${m.id}')"
+                      class="px-2 py-1 rounded-lg text-[10px] font-bold bg-sky-50 text-sky-900 border border-sky-200">
+                      ตั้ง Limit
+                    </button>
                     <button type="button" onclick="toggleItemSpicy('${m.id}')"
                       class="px-2 py-1 rounded-lg text-[10px] font-bold ${itemSpicy ? 'bg-rose-600 text-white' : 'bg-stone-200 text-stone-800'}">
                       ${itemSpicy ? '🌶️ ปิดเผ็ดเมนูนี้' : '🌶️ เปิดเผ็ดเมนูนี้'}
@@ -2409,8 +2627,8 @@
                       ${m.bestSeller ? '★ ยกเลิกขายดี' : '☆ ตั้งเป็นขายดี'}
                     </button>
                     <button type="button" onclick="toggleMenuAvailability('${m.id}')"
-                      class="px-2 py-1 rounded-lg text-[10px] font-bold ${m.available ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-50 text-rose-700'}">
-                      ${m.available ? 'พร้อมขาย' : 'ของหมด'}
+                      class="px-2 py-1 rounded-lg text-[10px] font-bold ${availableNow ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-50 text-rose-700'}">
+                      ${availableNow ? 'พร้อมขาย' : 'ของหมด'}
                     </button>
                     <button type="button" onclick="openEditMenuModal('${m.id}')"
                       class="px-2 py-1 rounded-lg text-[10px] font-bold bg-sky-100 text-sky-800">
@@ -2460,6 +2678,34 @@
           </div>
         </div>
       `;
+    }
+
+    async function quickSetMenuLimit(menuId) {
+      const idx = state.menu.findIndex(m => m.id === menuId);
+      if (idx === -1) return;
+      const current = normalizeMenuItem(state.menu[idx]);
+      const currentVal = current.limitQty !== null ? String(current.limitQty) : '';
+      const input = window.prompt(`ตั้ง Limit จำนวนของ "${current.name}" (ใส่ตัวเลขจำนวน หรือเว้นว่าง/0 เพื่อไม่จำกัด):`, currentVal);
+      if (input === null) return;
+      const nextLimit = parseLimitQty(input.trim());
+      const updated = {
+        ...current,
+        limitQty: nextLimit,
+        available: nextLimit !== null ? getOrderedQtyForMenu({ ...current, limitQty: nextLimit }) < nextLimit : true
+      };
+      state.menu[idx] = updated;
+      saveState();
+      renderAll();
+
+      const res = await sendCommandToServer({
+        action: 'saveMenu',
+        pin: getSessionStaffPin(),
+        item: updated
+      }, { silentToast: true });
+
+      if (res && res.ok) {
+        showToast(nextLimit !== null ? `ตั้ง Limit "${current.name}" เป็น ${nextLimit} ที่แล้วครับ` : `ยกเลิก Limit "${current.name}" แล้วครับ`);
+      }
     }
 
     async function moveMenuItem(menuId, direction) {
@@ -2668,6 +2914,7 @@
       document.getElementById('editMenuEmoji').value = '🍛';
       document.getElementById('editMenuName').value = '';
       document.getElementById('editMenuPrice').value = '';
+      document.getElementById('editMenuLimitQty').value = '';
       const defaultCat = (state.selectedCategory !== 'ทั้งหมด' && state.selectedCategory !== 'แนะนำ/ขายดี')
         ? state.selectedCategory
         : state.categories[0] || 'จานหลัก';
@@ -2692,6 +2939,7 @@
       document.getElementById('editMenuEmoji').value = m.emoji || '🍽️';
       document.getElementById('editMenuName').value = m.name;
       document.getElementById('editMenuPrice').value = m.price;
+      document.getElementById('editMenuLimitQty').value = m.limitQty !== null ? m.limitQty : '';
       populateCategorySelect(m.category || state.categories[0] || 'จานหลัก');
       document.getElementById('editMenuBestSeller').checked = parseBool(m.bestSeller, false);
       document.getElementById('editMenuUseSpicy').checked = canItemUseSpicy(m);
@@ -2713,6 +2961,7 @@
       const emoji = document.getElementById('editMenuEmoji').value.trim() || '🍽️';
       const name = document.getElementById('editMenuName').value.trim();
       const price = Number(document.getElementById('editMenuPrice').value);
+      const limitQty = parseLimitQty(document.getElementById('editMenuLimitQty')?.value);
       const category = document.getElementById('editMenuCategory').value.trim() || state.categories[0] || 'จานหลัก';
       const bestSeller = Boolean(document.getElementById('editMenuBestSeller').checked);
       const useSpicy = Boolean(document.getElementById('editMenuUseSpicy').checked);
@@ -2743,11 +2992,13 @@
       setMenuOptionOverride(menuId, { useSpicy, useAddons });
 
       const existing = id ? state.menu.find(m => m.id === id) : null;
-      const menuObj = {
+      const baseAvailable = existing ? parseBool(existing.available, true) : true;
+      const tempObj = {
         id: menuId,
         emoji,
         name,
         price,
+        limitQty,
         category,
         bestSeller,
         useSpicy,
@@ -2755,10 +3006,12 @@
         customAddons,
         imageUrl,
         desc,
-        available: existing ? parseBool(existing.available, true) : true
+        available: baseAvailable
       };
+      const rem = getRemainingStock(tempObj);
+      tempObj.available = baseAvailable && (rem === null || rem > 0);
 
-      const res = await sendCommandToServer({ action: 'saveMenu', pin: getSessionStaffPin(), item: menuObj });
+      const res = await sendCommandToServer({ action: 'saveMenu', pin: getSessionStaffPin(), item: tempObj });
       if (res && res.ok) {
         closeEditMenuModal();
         showToast(existing ? `แก้ไขเมนู "${name}" แล้วครับ` : `เพิ่มเมนู "${name}" แล้วครับ`);
@@ -2823,10 +3076,12 @@
     async function toggleMenuAvailability(menuId) {
       const target = state.menu.find(m => m.id === menuId);
       if (!target) return;
+      const norm = normalizeMenuItem(target);
+      const nextAvail = !isItemAvailableNow(norm);
       await sendCommandToServer({
         action: 'saveMenu',
         pin: getSessionStaffPin(),
-        item: { ...normalizeMenuItem(target), available: !parseBool(target.available, true) }
+        item: { ...norm, available: nextAvail }
       });
     }
 
