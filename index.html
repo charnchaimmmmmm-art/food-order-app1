@@ -217,7 +217,7 @@
       </div>
     </div>
 
-    <!-- Single-Shown QR Bill Modal (Shown once right after creating a QR bill) -->
+    <!-- Single-Shown QR Bill Modal -->
     <div id="qrBillModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px] flex items-center justify-center p-4">
       <div class="w-full max-w-sm bg-white rounded-3xl p-4 shadow-2xl space-y-3.5 text-center">
         <div class="flex items-center justify-between border-b border-stone-100 pb-2.5">
@@ -293,7 +293,7 @@
           </div>
         </div>
         <p class="text-[10px] text-stone-500 -mt-1">
-          * ใส่ตัวเลข Limit จำนวน (เช่น 1 หรือ 10) เมื่อออเดอร์ครบตามจำนวนที่ตั้งไว้ ระบบจะขึ้น "ของหมด" อัตโนมัติ (เว้นว่าง = ไม่จำกัด)
+          * ใส่ตัวเลข Limit จำนวนแยกแต่ละเมนูได้ เมื่อออเดอร์ครบตามจำนวนที่ตั้งไว้ ระบบจะขึ้น "ของหมด" อัตโนมัติ (เว้นว่าง = ไม่จำกัด)
         </p>
 
         <label class="flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-xs font-bold text-amber-950 cursor-pointer">
@@ -395,6 +395,15 @@
     let state = loadState();
     let pendingOutbox = loadOutbox();
 
+    function safeStorageSet(key, valueStr) {
+      try {
+        localStorage.setItem(key, valueStr);
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
     function loadShownQrBills() {
       try {
         const raw = localStorage.getItem(SHOWN_QR_BILLS_KEY);
@@ -411,9 +420,7 @@
       if (!shownQrBills.includes(key)) {
         shownQrBills.push(key);
         if (shownQrBills.length > 100) shownQrBills.shift();
-        try {
-          localStorage.setItem(SHOWN_QR_BILLS_KEY, JSON.stringify(shownQrBills));
-        } catch (e) {}
+        safeStorageSet(SHOWN_QR_BILLS_KEY, JSON.stringify(shownQrBills));
       }
     }
 
@@ -454,30 +461,43 @@
       try {
         const raw = localStorage.getItem(MENU_LIMIT_OVERRIDES_KEY);
         const parsed = raw ? JSON.parse(raw) : {};
-        return parsed && typeof parsed === 'object' ? parsed : {};
+        if (!parsed || typeof parsed !== 'object') return {};
+        const clean = {};
+        Object.keys(parsed).forEach(k => {
+          const entry = parsed[k];
+          if (entry && typeof entry === 'object' && 'limitQty' in entry) {
+            clean[String(k)] = {
+              limitQty: entry.limitQty === null ? null : parseLimitQty(entry.limitQty),
+              updatedAt: Number(entry.updatedAt || Date.now())
+            };
+          }
+        });
+        return clean;
       } catch (e) {
         return {};
       }
     }
 
     function saveMenuLimitOverrides() {
-      try {
-        localStorage.setItem(MENU_LIMIT_OVERRIDES_KEY, JSON.stringify(menuLimitOverrides));
-      } catch (e) {}
+      safeStorageSet(MENU_LIMIT_OVERRIDES_KEY, JSON.stringify(menuLimitOverrides));
     }
 
     function setMenuLimitOverride(menuId, limitQty) {
-      if (!menuId) return;
+      const key = String(menuId || '').trim();
+      if (!key) return;
       const parsed = parseLimitQty(limitQty);
-      menuLimitOverrides[String(menuId)] = {
-        limitQty: parsed,
-        updatedAt: Date.now()
+      menuLimitOverrides = {
+        ...menuLimitOverrides,
+        [key]: {
+          limitQty: parsed,
+          updatedAt: Date.now()
+        }
       };
       saveMenuLimitOverrides();
     }
 
     function getEffectiveLimitQty(m) {
-      const idKey = String(m?.id || '');
+      const idKey = String(m?.id || '').trim();
       const ov = idKey ? menuLimitOverrides[idKey] : null;
       const remoteRaw = extractRawLimitFromMenu(m);
       const remoteParsed = remoteRaw !== undefined ? parseLimitQty(remoteRaw) : undefined;
@@ -543,9 +563,7 @@
     }
 
     function saveMenuOptionOverrides() {
-      try {
-        localStorage.setItem(MENU_OPT_OVERRIDES_KEY, JSON.stringify(menuOptionOverrides));
-      } catch (e) {}
+      safeStorageSet(MENU_OPT_OVERRIDES_KEY, JSON.stringify(menuOptionOverrides));
     }
 
     function setMenuOptionOverride(menuId, patch) {
@@ -577,9 +595,7 @@
         ids: Array.isArray(ids) ? [...ids] : [],
         updatedAt: Date.now()
       };
-      try {
-        localStorage.setItem(MENU_ORDER_OVERRIDE_KEY, JSON.stringify(menuOrderOverride));
-      } catch (e) {}
+      safeStorageSet(MENU_ORDER_OVERRIDE_KEY, JSON.stringify(menuOrderOverride));
     }
 
     function sortMenuByOrderIds(menuList, orderIds) {
@@ -727,9 +743,7 @@
     }
 
     function saveOutbox() {
-      try {
-        localStorage.setItem(OUTBOX_KEY, JSON.stringify(pendingOutbox));
-      } catch (e) {}
+      safeStorageSet(OUTBOX_KEY, JSON.stringify(pendingOutbox));
     }
 
     function updateSyncIndicator(status) {
@@ -775,8 +789,16 @@
         };
       }
       if (Array.isArray(remoteData.menu)) {
+        const prevById = new Map((state.menu || []).map(x => [String(x.id), x]));
         const normalizedList = remoteData.menu.map(m => {
-          const normalized = normalizeMenuItem(m);
+          const prevItem = prevById.get(String(m?.id || ''));
+          const merged = {
+            ...(prevItem && prevItem.limitQty !== null && prevItem.limitQty !== undefined && extractRawLimitFromMenu(m) === undefined
+              ? { limitQty: prevItem.limitQty }
+              : {}),
+            ...m
+          };
+          const normalized = normalizeMenuItem(merged);
           const ov = menuOptionOverrides[m?.id];
           if (ov) {
             if (ov.useSpicy !== undefined && m?.useSpicy !== undefined && parseBool(m.useSpicy, true) === parseBool(ov.useSpicy, true)) {
@@ -1275,9 +1297,15 @@
     }
 
     function saveState() {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      } catch (e) {}
+      const ok = safeStorageSet(STORAGE_KEY, JSON.stringify(state));
+      if (!ok) {
+        const slimState = {
+          ...state,
+          syncLogs: (state.syncLogs || []).slice(0, 5)
+        };
+        safeStorageSet(STORAGE_KEY, JSON.stringify(slimState));
+      }
+      saveMenuLimitOverrides();
     }
 
     function renderMenuThumb(
@@ -2306,7 +2334,6 @@
         return;
       }
 
-      // Check stock limits before submitting
       const checkedMenuIds = new Set();
       for (const c of state.cart) {
         const mId = String(c.menuId);
@@ -2563,6 +2590,7 @@
     function renderMenuAndAddonManager() {
       const { enabled: spicyEnabled, options: spicyOpts } = getSpicySettings();
       const customSpicyText = spicyOpts.filter(x => x !== 'ไม่ระบุ').join(', ');
+      const limitedCount = state.menu.filter(m => getEffectiveLimitQty(normalizeMenuItem(m)) !== null).length;
 
       return `
         <div class="p-3.5 space-y-4">
@@ -2639,7 +2667,7 @@
             <div class="flex items-center justify-between gap-2">
               <div>
                 <h3 class="font-bold text-sm text-stone-900">จัดการลำดับเมนู Limit แนะนำ/ขายดี และราคา (${state.menu.length})</h3>
-                <p class="text-[11px] text-stone-500">ตั้ง Limit จำนวนได้ • ครบโควตาแล้วขึ้น "ของหมด" อัตโนมัติ</p>
+                <p class="text-[11px] text-stone-500">ตั้ง Limit ได้หลายรายการพร้อมกัน (ตั้งแล้ว ${limitedCount} เมนู) • ครบโควตาแล้วขึ้น "ของหมด" อัตโนมัติ</p>
               </div>
               <button onclick="openAddMenuModal()"
                 class="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shrink-0">
@@ -2761,14 +2789,14 @@
     }
 
     async function quickSetMenuLimit(menuId) {
-      const idx = state.menu.findIndex(m => m.id === menuId);
+      const idx = state.menu.findIndex(m => String(m.id) === String(menuId));
       if (idx === -1) return;
       const current = normalizeMenuItem(state.menu[idx]);
-      const currentVal = current.limitQty !== null ? String(current.limitQty) : '';
+      const currentVal = current.limitQty !== null && current.limitQty !== undefined ? String(current.limitQty) : '';
       const input = window.prompt(`ตั้ง Limit จำนวนของ "${current.name}" (ใส่ตัวเลขจำนวน หรือเว้นว่าง/0 เพื่อไม่จำกัด):`, currentVal);
       if (input === null) return;
       const nextLimit = parseLimitQty(input.trim());
-      setMenuLimitOverride(menuId, nextLimit);
+      setMenuLimitOverride(current.id, nextLimit);
 
       const candidate = { ...current, limitQty: nextLimit, available: true };
       const rem = getRemainingStock(candidate);
@@ -3264,7 +3292,7 @@
                 </div>
                 <input id="cfgQrImageUrl" type="text" oninput="updateQrSettingsPreview()"
                   value="${escapeAttr(qrUrl)}"
-                  placeholder="ลิงก์รูป QR (https://...) หรือปล่อยว่างเพื่อใช้ QR ตามยอดอัตโนมัติ"
+                  placeholder="ลิงก์รูป QR (https://...) หรือปล่อยว่างเพื่อใช้ QR ตามยอดอัตโนติ"
                   class="mt-1.5 w-full px-3 py-1.5 text-xs rounded-xl border border-stone-300" />
                 <div id="cfgQrPreviewBox" class="${qrUrl ? '' : 'hidden '}mt-2 flex items-center gap-2.5 bg-sky-50 p-2 rounded-xl border border-sky-200">
                   <img id="cfgQrPreviewImg" src="${escapeAttr(qrUrl)}" alt="ตัวอย่างภาพ QR โอนเงิน"
