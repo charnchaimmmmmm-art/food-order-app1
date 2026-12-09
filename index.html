@@ -108,8 +108,11 @@
         </div>
 
         <div class="mt-3.5 space-y-4">
-          <div>
-            <label class="block text-xs font-bold text-stone-700 mb-1.5">ระดับความเผ็ด / รสชาติ</label>
+          <div id="spicySection">
+            <div class="flex items-center justify-between mb-1.5">
+              <label class="block text-xs font-bold text-stone-700">ระดับความเผ็ด / รสชาติ</label>
+              <span class="text-[10px] text-stone-400">เลือกหรือไม่ระบุก็ได้</span>
+            </div>
             <div id="spicyChoices" class="grid grid-cols-2 gap-2"></div>
           </div>
 
@@ -311,7 +314,7 @@
     const DEFAULT_LOCAL_PIN = '1234';
 
     const FALLBACK_CATEGORIES = ['จานหลัก', 'ก๋วยเตี๋ยว', 'ของทานเล่น', 'เครื่องดื่ม'];
-    const SPICY_OPTIONS = ['ไม่เผ็ด', 'เผ็ดน้อย', 'เผ็ดกลาง', 'เผ็ดมาก'];
+    const DEFAULT_SPICY_OPTIONS = ['ไม่ระบุ', 'ไม่เผ็ด', 'เผ็ดน้อย', 'เผ็ดกลาง', 'เผ็ดมาก'];
 
     let staffUnlocked = checkInitialStaffAccess();
     let titleTapCount = 0;
@@ -354,6 +357,23 @@
 
     function getSessionStaffPin() {
       return sessionStorage.getItem(STAFF_PIN_SESSION_KEY) || DEFAULT_LOCAL_PIN;
+    }
+
+    function normalizeSpicyOptions(rawList) {
+      const arr = Array.isArray(rawList)
+        ? rawList.map(x => String(x || '').trim()).filter(Boolean)
+        : [];
+      const base = arr.length ? arr : [...DEFAULT_SPICY_OPTIONS];
+      if (!base.includes('ไม่ระบุ')) {
+        base.unshift('ไม่ระบุ');
+      }
+      return Array.from(new Set(base));
+    }
+
+    function getSpicySettings() {
+      const enabled = state.cloudConfig?.spicyEnabled !== false;
+      const options = normalizeSpicyOptions(state.cloudConfig?.spicyOptions);
+      return { enabled, options };
     }
 
     function loadOutbox() {
@@ -405,7 +425,13 @@
           qrImageUrl: remoteData.config.qrImageUrl !== undefined ? String(remoteData.config.qrImageUrl || '').trim() : state.cloudConfig.qrImageUrl,
           promptpayId: remoteData.config.promptpayId !== undefined && String(remoteData.config.promptpayId).trim() !== ''
             ? String(remoteData.config.promptpayId).trim()
-            : state.cloudConfig.promptpayId
+            : state.cloudConfig.promptpayId,
+          spicyEnabled: remoteData.config.spicyEnabled !== undefined
+            ? Boolean(remoteData.config.spicyEnabled)
+            : (state.cloudConfig.spicyEnabled !== false),
+          spicyOptions: Array.isArray(remoteData.config.spicyOptions) && remoteData.config.spicyOptions.length
+            ? normalizeSpicyOptions(remoteData.config.spicyOptions)
+            : normalizeSpicyOptions(state.cloudConfig.spicyOptions)
         };
       }
       if (Array.isArray(remoteData.menu)) {
@@ -812,7 +838,10 @@
               qrImageUrl: DEFAULT_QR_IMAGE_URL,
               promptpayId: '0812345678',
               appsScriptUrl: DEFAULT_APPS_SCRIPT_URL,
-              ...savedCfg
+              spicyEnabled: true,
+              spicyOptions: [...DEFAULT_SPICY_OPTIONS],
+              ...savedCfg,
+              spicyOptions: normalizeSpicyOptions(savedCfg.spicyOptions)
             },
             syncLogs: Array.isArray(parsed.syncLogs) ? parsed.syncLogs : []
           };
@@ -836,7 +865,9 @@
           logoDataUrl: '',
           qrImageUrl: DEFAULT_QR_IMAGE_URL,
           promptpayId: '0812345678',
-          appsScriptUrl: DEFAULT_APPS_SCRIPT_URL
+          appsScriptUrl: DEFAULT_APPS_SCRIPT_URL,
+          spicyEnabled: true,
+          spicyOptions: [...DEFAULT_SPICY_OPTIONS]
         },
         syncLogs: []
       };
@@ -897,7 +928,7 @@
 
     let modalItem = null;
     let modalQty = 1;
-    let modalSpicy = 'เผ็ดกลาง';
+    let modalSpicy = 'ไม่ระบุ';
     let modalAddons = [];
     let checkoutPayMethod = 'qr';
 
@@ -1435,7 +1466,8 @@
 
                 <div class="bg-stone-50 rounded-xl p-2.5 text-xs space-y-1 border border-stone-100">
                   ${o.items.map(it => {
-                    const sub = [it.spicy, ...(it.addons || []), it.note ? `"${it.note}"` : ''].filter(Boolean).join(' • ');
+                    const spicyText = it.spicy && it.spicy !== 'ไม่ระบุ' ? it.spicy : '';
+                    const sub = [spicyText, ...(it.addons || []), it.note ? `"${it.note}"` : ''].filter(Boolean).join(' • ');
                     return `
                       <div class="flex justify-between gap-2">
                         <div>
@@ -1480,7 +1512,11 @@
       if (!item || !item.available) return;
       modalItem = item;
       modalQty = 1;
-      modalSpicy = 'เผ็ดกลาง';
+
+      const { enabled: spicyEnabled, options: spicyOpts } = getSpicySettings();
+      modalSpicy = spicyEnabled
+        ? (spicyOpts.includes('ไม่ระบุ') ? 'ไม่ระบุ' : spicyOpts[0])
+        : '';
       modalAddons = [];
 
       document.getElementById('optThumbContainer').innerHTML = renderMenuThumb(item);
@@ -1500,12 +1536,20 @@
     }
 
     function renderOptionChoices() {
-      document.getElementById('spicyChoices').innerHTML = SPICY_OPTIONS.map(sp => `
-        <button type="button" onclick="pickSpicy('${sp}')"
-          class="py-2 px-3 rounded-xl text-xs font-semibold border transition ${modalSpicy === sp ? 'border-amber-600 bg-amber-50 text-amber-900' : 'border-stone-200 bg-white text-stone-700'}">
-          ${sp}
-        </button>
-      `).join('');
+      const { enabled: spicyEnabled, options: spicyOpts } = getSpicySettings();
+      const spicySection = document.getElementById('spicySection');
+      if (spicySection) {
+        spicySection.classList.toggle('hidden', !spicyEnabled);
+      }
+
+      if (spicyEnabled) {
+        document.getElementById('spicyChoices').innerHTML = spicyOpts.map(sp => `
+          <button type="button" onclick="pickSpicy('${escapeAttr(sp)}')"
+            class="py-2 px-3 rounded-xl text-xs font-semibold border transition ${modalSpicy === sp ? 'border-amber-600 bg-amber-50 text-amber-900' : 'border-stone-200 bg-white text-stone-700'}">
+            ${escapeHtml(sp)}
+          </button>
+        `).join('');
+      }
 
       const addonBox = document.getElementById('addonChoices');
       if (!state.addons.length) {
@@ -1573,7 +1617,9 @@
       const note = document.getElementById('optNote').value.trim();
       const itemName = modalItem.name;
       const itemId = modalItem.id;
-      const optionKey = buildCartOptionKey(itemId, modalSpicy, modalAddons, note);
+      const { enabled: spicyEnabled } = getSpicySettings();
+      const chosenSpicy = spicyEnabled ? modalSpicy : '';
+      const optionKey = buildCartOptionKey(itemId, chosenSpicy, modalAddons, note);
 
       document.getElementById('optionModal').classList.add('hidden');
       modalItem = null;
@@ -1595,7 +1641,7 @@
           name: itemName,
           qty: modalQty,
           price: unitPrice,
-          spicy: modalSpicy,
+          spicy: chosenSpicy,
           addons: [...modalAddons],
           note
         });
@@ -1682,7 +1728,8 @@
       document.getElementById('checkoutGrandTotal').textContent = formatBath(total);
 
       document.getElementById('checkoutItemsList').innerHTML = state.cart.map(it => {
-        const sub = [it.spicy, ...(it.addons || []), it.note ? `หมายเหตุ: ${it.note}` : ''].filter(Boolean).join(', ');
+        const spicyText = it.spicy && it.spicy !== 'ไม่ระบุ' ? it.spicy : '';
+        const sub = [spicyText, ...(it.addons || []), it.note ? `หมายเหตุ: ${it.note}` : ''].filter(Boolean).join(', ');
         return `
           <div class="flex items-center justify-between gap-2 bg-stone-50 rounded-xl p-2.5 border border-stone-200/70 text-xs">
             <div class="min-w-0">
@@ -1926,7 +1973,8 @@
 
                 <div class="bg-stone-50 rounded-xl p-2.5 text-xs space-y-1 border border-stone-100">
                   ${o.items.map(it => {
-                    const sub = [it.spicy, ...(it.addons || []), it.note ? `หมายเหตุ: ${it.note}` : ''].filter(Boolean).join(' • ');
+                    const spicyText = it.spicy && it.spicy !== 'ไม่ระบุ' ? it.spicy : '';
+                    const sub = [spicyText, ...(it.addons || []), it.note ? `หมายเหตุ: ${it.note}` : ''].filter(Boolean).join(' • ');
                     return `
                       <div>
                         <span class="font-bold text-stone-800">${it.name}</span>
@@ -1994,8 +2042,40 @@
     }
 
     function renderMenuAndAddonManager() {
+      const { enabled: spicyEnabled, options: spicyOpts } = getSpicySettings();
+      const customSpicyText = spicyOpts.filter(x => x !== 'ไม่ระบุ').join(', ');
+
       return `
         <div class="p-3.5 space-y-4">
+          <div class="bg-white rounded-2xl p-3.5 border border-stone-200 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h3 class="font-bold text-sm text-stone-900">ตัวเลือกระดับความเผ็ด</h3>
+                <p class="text-[11px] text-stone-500">เลือกเปิด/ปิด และกำหนดตัวเลือกความเผ็ดเองได้ (มี "ไม่ระบุ" ให้ลูกค้าเสมอ)</p>
+              </div>
+              <label class="inline-flex items-center gap-1.5 text-xs font-bold cursor-pointer shrink-0">
+                <input id="cfgSpicyEnabled" type="checkbox" ${spicyEnabled ? 'checked' : ''}
+                  onchange="toggleSpicyEnabled(this.checked)"
+                  class="rounded text-amber-600 w-4 h-4" />
+                <span>${spicyEnabled ? 'เปิดใช้' : 'ปิด'}</span>
+              </label>
+            </div>
+
+            <div class="space-y-1.5">
+              <label class="block text-[11px] font-bold text-stone-700">รายการระดับความเผ็ด (คั่นด้วยจุลภาค ,)</label>
+              <div class="flex gap-2">
+                <input id="cfgSpicyOptionsInput" type="text" lang="th"
+                  value="${escapeAttr(customSpicyText)}"
+                  placeholder="เช่น ไม่เผ็ด, เผ็ดน้อย, เผ็ดกลาง, เผ็ดมาก"
+                  class="flex-1 px-3 py-2 text-xs rounded-xl border border-stone-300" />
+                <button onclick="saveSpicySettings()"
+                  class="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shrink-0">
+                  บันทึก
+                </button>
+              </div>
+            </div>
+          </div>
+
           <div class="bg-white rounded-2xl p-3.5 border border-stone-200 space-y-3">
             <div>
               <h3 class="font-bold text-sm text-stone-900">จัดการหมวดหมู่อาหาร (${state.categories.length})</h3>
@@ -2119,6 +2199,44 @@
           </div>
         </div>
       `;
+    }
+
+    async function toggleSpicyEnabled(checked) {
+      const nextEnabled = Boolean(checked);
+      const nextOptions = normalizeSpicyOptions(state.cloudConfig?.spicyOptions);
+      state.cloudConfig.spicyEnabled = nextEnabled;
+      saveState();
+      renderAll();
+
+      const res = await sendCommandToServer({
+        action: 'saveConfig',
+        pin: getSessionStaffPin(),
+        config: { spicyEnabled: nextEnabled, spicyOptions: nextOptions }
+      });
+      if (res && res.ok) {
+        showToast(nextEnabled ? 'เปิดใช้ตัวเลือกระดับความเผ็ดแล้วครับ' : 'ปิดตัวเลือกระดับความเผ็ดแล้วครับ');
+      }
+    }
+
+    async function saveSpicySettings() {
+      const checked = Boolean(document.getElementById('cfgSpicyEnabled')?.checked);
+      const rawText = String(document.getElementById('cfgSpicyOptionsInput')?.value || '');
+      const parsed = rawText.split(',').map(s => s.trim()).filter(Boolean);
+      const nextOptions = normalizeSpicyOptions(parsed);
+
+      state.cloudConfig.spicyEnabled = checked;
+      state.cloudConfig.spicyOptions = nextOptions;
+      saveState();
+      renderAll();
+
+      const res = await sendCommandToServer({
+        action: 'saveConfig',
+        pin: getSessionStaffPin(),
+        config: { spicyEnabled: checked, spicyOptions: nextOptions }
+      });
+      if (res && res.ok) {
+        showToast('บันทึกระดับความเผ็ดเรียบร้อยแล้วครับ');
+      }
     }
 
     async function addCategoryItem() {
