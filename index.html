@@ -303,7 +303,7 @@
     const SHOP_LOGO_EMOJI = '🍽️';
     const SHOP_BANNER_URL = '';
 
-    const STORAGE_KEY = 'thai_food_queue_app_v7';
+    const STORAGE_KEY = 'thai_food_queue_frontend_v1';
     const STAFF_UNLOCK_KEY = 'thai_food_staff_unlocked_v3';
     const STAFF_PIN_SESSION_KEY = 'thai_food_staff_pin_v3';
     const DEFAULT_LOCAL_PIN = '1234';
@@ -314,8 +314,10 @@
     let staffUnlocked = checkInitialStaffAccess();
     let titleTapCount = 0;
     let titleTapTimer = null;
-    let isSyncing = false;
     let syncTimer = null;
+    let pollSeq = 0;
+    let mutationSeq = 0;
+    let activeMutations = 0;
 
     let state = loadState();
 
@@ -341,14 +343,14 @@
         dot.title = 'กำลังซิงก์ข้อมูล...';
       } else if (status === 'error') {
         dot.className = 'w-2 h-2 rounded-full bg-rose-500 shrink-0';
-        dot.title = 'เชื่อมต่อระบบกลางไม่สำเร็จ (ใช้ข้อมูลแคชในเครื่องชั่วคราว)';
+        dot.title = 'เชื่อมต่อระบบกลางไม่สำเร็จ';
       } else {
         dot.className = 'w-2 h-2 rounded-full bg-amber-400 shrink-0';
         dot.title = 'ยังไม่ได้เชื่อมระบบกลาง';
       }
     }
 
-    function applyRemoteState(remoteData) {
+    function applyServerState(remoteData) {
       if (!remoteData || typeof remoteData !== 'object') return;
       if (remoteData.config) {
         state.cloudConfig = {
@@ -380,32 +382,44 @@
         updateSyncIndicator('offline');
         return;
       }
-      if (isSyncing) return;
-      isSyncing = true;
+      if (activeMutations > 0) return;
+
+      const myPoll = ++pollSeq;
+      const myMutationAtStart = mutationSeq;
       if (!silent) updateSyncIndicator('syncing');
 
       try {
-        const res = await fetch(apiUrl, { method: 'GET', cache: 'no-store' });
+        const res = await fetch(`${apiUrl}${apiUrl.includes('?') ? '&' : '?'}_t=${Date.now()}`, {
+          method: 'GET',
+          cache: 'no-store'
+        });
         const json = await res.json();
+        if (myPoll !== pollSeq || myMutationAtStart !== mutationSeq || activeMutations > 0) return;
+
         if (json && json.ok && json.data) {
-          applyRemoteState(json.data);
+          applyServerState(json.data);
           updateSyncIndicator('connected');
-          if (!silent) showToast('ซิงก์ข้อมูลล่าสุดแล้วครับ');
+          if (!silent) showToast('ซิงก์ข้อมูลล่าสุดจากระบบกลางแล้วครับ');
         } else {
           updateSyncIndicator('error');
         }
       } catch (err) {
-        updateSyncIndicator('error');
-      } finally {
-        isSyncing = false;
+        if (myPoll === pollSeq) updateSyncIndicator('error');
       }
     }
 
-    async function postToCloud(payload) {
+    async function sendCommandToServer(payload) {
       const apiUrl = getApiUrl();
-      if (!apiUrl) return { ok: false, offline: true };
+      if (!apiUrl) {
+        showToast('กรุณาตั้งค่าลิงก์เชื่อมต่อระบบกลางก่อนครับ');
+        return { ok: false, offline: true };
+      }
 
+      mutationSeq++;
+      pollSeq++;
+      activeMutations++;
       updateSyncIndicator('syncing');
+
       try {
         const res = await fetch(apiUrl, {
           method: 'POST',
@@ -414,19 +428,21 @@
         });
         const json = await res.json();
         if (json && json.ok) {
-          if (json.data) applyRemoteState(json.data);
+          if (json.data) applyServerState(json.data);
           updateSyncIndicator('connected');
           addSyncLog('ซิงก์สำเร็จ', payload.action || 'อัปเดตข้อมูล');
           return json;
         } else {
           updateSyncIndicator('error');
-          showToast(json?.error || 'เกิดข้อผิดพลาดในการบันทึกข้อมูล');
+          showToast(json?.error || 'ระบบหลังบ้านปฏิเสธคำสั่ง');
           return { ok: false, error: json?.error };
         }
       } catch (err) {
         updateSyncIndicator('error');
-        showToast('เชื่อมต่อระบบไม่สำเร็จ กรุณาตรวจสอบลิงก์หรือสิทธิ์การเข้าถึง');
+        showToast('ส่งคำสั่งไประบบกลางไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
         return { ok: false, error: err.message };
+      } finally {
+        activeMutations = Math.max(0, activeMutations - 1);
       }
     }
 
@@ -439,7 +455,7 @@
           !document.getElementById('optionModal')?.classList.contains('hidden') ||
           !document.getElementById('checkoutModal')?.classList.contains('hidden') ||
           !document.getElementById('editMenuModal')?.classList.contains('hidden');
-        if (!isTyping && !modalOpen) {
+        if (!isTyping && !modalOpen && activeMutations === 0) {
           syncFromCloud(true);
         }
       }, 6000);
@@ -505,36 +521,28 @@
       const file = event.target?.files?.[0];
       if (!file) return;
       compressImageFileToDataUrl(file, 220, 0.7, async (dataUrl) => {
-        state.cloudConfig.logoDataUrl = dataUrl;
-        saveState();
-        renderShopBranding();
-        renderAll();
-        if (getApiUrl()) {
-          await postToCloud({
-            action: 'saveConfig',
-            pin: getSessionStaffPin(),
-            config: { logoDataUrl: dataUrl }
-          });
+        const res = await sendCommandToServer({
+          action: 'saveConfig',
+          pin: getSessionStaffPin(),
+          config: { logoDataUrl: dataUrl }
+        });
+        if (res && res.ok) {
+          showToast('อัปเดตโลโก้ร้านเรียบร้อยแล้วครับ');
         }
-        showToast('อัปเดตโลโก้ร้านเรียบร้อยแล้วครับ');
       });
     }
 
     async function clearShopLogo() {
-      state.cloudConfig.logoDataUrl = '';
-      const fileInput = document.getElementById('cfgLogoFile');
-      if (fileInput) fileInput.value = '';
-      saveState();
-      renderShopBranding();
-      renderAll();
-      if (getApiUrl()) {
-        await postToCloud({
-          action: 'saveConfig',
-          pin: getSessionStaffPin(),
-          config: { logoDataUrl: '' }
-        });
+      const res = await sendCommandToServer({
+        action: 'saveConfig',
+        pin: getSessionStaffPin(),
+        config: { logoDataUrl: '' }
+      });
+      if (res && res.ok) {
+        const fileInput = document.getElementById('cfgLogoFile');
+        if (fileInput) fileInput.value = '';
+        showToast('ล้างรูปโลโก้กลับไปใช้อิโมจิแล้วครับ');
       }
-      showToast('ล้างรูปโลโก้กลับไปใช้อิโมจิแล้วครับ');
     }
 
     function checkInitialStaffAccess() {
@@ -599,14 +607,14 @@
 
     function loadState() {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('thai_food_queue_app_v6');
+        const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
           const menu = Array.isArray(parsed.menu)
             ? parsed.menu.map(m => ({ ...m, bestSeller: Boolean(m.bestSeller), available: m.available !== false }))
             : [];
           const categories = normalizeCategories(parsed.categories, menu);
-          const savedCfg = parsed.cloudConfig || parsed.sheetConfig || {};
+          const savedCfg = parsed.cloudConfig || {};
           return {
             view: 'customer',
             customerTab: parsed.customerTab === 'status' ? 'status' : 'menu',
@@ -619,7 +627,6 @@
             orders: Array.isArray(parsed.orders) ? parsed.orders : [],
             cart: Array.isArray(parsed.cart) ? parsed.cart : [],
             myOrderIds: Array.isArray(parsed.myOrderIds) ? parsed.myOrderIds : [],
-            queueCounter: typeof parsed.queueCounter === 'number' && parsed.queueCounter >= 1 ? parsed.queueCounter : 1,
             notifiedReadyIds: Array.isArray(parsed.notifiedReadyIds) ? parsed.notifiedReadyIds : [],
             cloudConfig: {
               shopName: 'ครัวบ้านสวน • สั่ง & รับคิว',
@@ -628,7 +635,7 @@
               appsScriptUrl: DEFAULT_APPS_SCRIPT_URL,
               ...savedCfg
             },
-            syncLogs: Array.isArray(parsed.syncLogs || parsed.sheetLogs) ? (parsed.syncLogs || parsed.sheetLogs) : []
+            syncLogs: Array.isArray(parsed.syncLogs) ? parsed.syncLogs : []
           };
         }
       } catch (e) {}
@@ -644,7 +651,6 @@
         orders: [],
         cart: [],
         myOrderIds: [],
-        queueCounter: 1,
         notifiedReadyIds: [],
         cloudConfig: {
           shopName: 'ครัวบ้านสวน • สั่ง & รับคิว',
@@ -761,10 +767,6 @@
 
     function formatBath(num) {
       return '฿' + Number(num || 0).toLocaleString('th-TH');
-    }
-
-    function formatQueueCode(num) {
-      return 'A' + String(num).padStart(2, '0');
     }
 
     function getMyOrdersOnly() {
@@ -1487,42 +1489,22 @@
         slipName: isQr ? (uploadedSlipName || 'qr_confirm.jpg') : ''
       };
 
-      const apiUrl = getApiUrl();
-      let createdOrder = null;
-
-      if (apiUrl) {
-        const res = await postToCloud({ action: 'createOrder', order: orderPayload });
-        if (res && res.ok && res.order) {
-          createdOrder = res.order;
-        }
-      }
-
-      if (!createdOrder) {
-        const queueNo = formatQueueCode(state.queueCounter++);
-        createdOrder = {
-          id: 'ORD-' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
-          queueNo,
-          ...orderPayload,
-          payStatus: isQr ? 'paid' : 'unpaid',
-          status: isQr ? 'cooking' : 'pending_cash',
-          createdAt: new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })
-        };
-        state.orders.unshift(createdOrder);
-      }
-
-      state.myOrderIds.unshift(createdOrder.id);
-      state.cart = [];
-      state.customerTab = 'status';
-      saveState();
-
+      const res = await sendCommandToServer({ action: 'createOrder', order: orderPayload });
       submitBtn.disabled = false;
-      closeCheckoutModal();
-      renderAll();
 
-      if (isQr) {
-        showToast(`✅ ชำระ QR แล้ว! คิว #${createdOrder.queueNo} (คุณ ${customerName}) กำลังทำ`);
-      } else {
-        showToast(`💵 ออกคิว #${createdOrder.queueNo} (คุณ ${customerName}) แล้ว กรุณาจ่ายเงินสดก่อนเริ่มทำ`);
+      if (res && res.ok && res.order) {
+        state.myOrderIds.unshift(res.order.id);
+        state.cart = [];
+        state.customerTab = 'status';
+        saveState();
+        closeCheckoutModal();
+        renderAll();
+
+        if (isQr) {
+          showToast(`✅ ชำระ QR แล้ว! คิว #${res.order.queueNo} (คุณ ${customerName}) กำลังทำ`);
+        } else {
+          showToast(`💵 ออกคิว #${res.order.queueNo} (คุณ ${customerName}) แล้ว กรุณาจ่ายเงินสดก่อนเริ่มทำ`);
+        }
       }
     }
 
@@ -1778,13 +1760,11 @@
         showToast('มีหมวดหมู่นี้อยู่แล้วครับ');
         return;
       }
-      state.categories.push(name);
-      saveState();
-      renderAll();
-      if (getApiUrl()) {
-        await postToCloud({ action: 'saveCategories', pin: getSessionStaffPin(), categories: state.categories });
+      const nextCategories = [...state.categories, name];
+      const res = await sendCommandToServer({ action: 'saveCategories', pin: getSessionStaffPin(), categories: nextCategories });
+      if (res && res.ok) {
+        showToast(`เพิ่มหมวดหมู่ "${name}" แล้วครับ`);
       }
-      showToast(`เพิ่มหมวดหมู่ "${name}" แล้วครับ`);
     }
 
     async function renameCategoryItem(oldCat) {
@@ -1796,19 +1776,17 @@
         showToast('มีชื่อหมวดหมู่นี้อยู่แล้วครับ');
         return;
       }
-      state.categories = state.categories.map(c => c === oldCat ? clean : c);
+      const nextCategories = state.categories.map(c => c === oldCat ? clean : c);
       const affectedItems = state.menu.filter(m => m.category === oldCat);
-      state.menu = state.menu.map(m => m.category === oldCat ? { ...m, category: clean } : m);
       if (state.selectedCategory === oldCat) state.selectedCategory = clean;
-      saveState();
-      renderAll();
-      if (getApiUrl()) {
-        await postToCloud({ action: 'saveCategories', pin: getSessionStaffPin(), categories: state.categories });
+
+      const catRes = await sendCommandToServer({ action: 'saveCategories', pin: getSessionStaffPin(), categories: nextCategories });
+      if (catRes && catRes.ok) {
         for (const it of affectedItems) {
-          await postToCloud({ action: 'saveMenu', pin: getSessionStaffPin(), item: { ...it, category: clean } });
+          await sendCommandToServer({ action: 'saveMenu', pin: getSessionStaffPin(), item: { ...it, category: clean } });
         }
+        showToast(`เปลี่ยนชื่อหมวดเป็น "${clean}" แล้วครับ`);
       }
-      showToast(`เปลี่ยนชื่อหมวดเป็น "${clean}" แล้วครับ`);
     }
 
     async function deleteCategoryItem(cat) {
@@ -1823,30 +1801,26 @@
         : `ต้องการลบหมวด "${cat}" ใช่หรือไม่?`;
       if (!window.confirm(msg)) return;
 
-      state.categories = state.categories.filter(c => c !== cat);
-      state.menu = state.menu.map(m => m.category === cat ? { ...m, category: fallbackCat } : m);
+      const nextCategories = state.categories.filter(c => c !== cat);
       if (state.selectedCategory === cat) state.selectedCategory = 'ทั้งหมด';
-      saveState();
-      renderAll();
-      if (getApiUrl()) {
-        await postToCloud({ action: 'saveCategories', pin: getSessionStaffPin(), categories: state.categories });
+
+      const catRes = await sendCommandToServer({ action: 'saveCategories', pin: getSessionStaffPin(), categories: nextCategories });
+      if (catRes && catRes.ok) {
         for (const it of affectedItems) {
-          await postToCloud({ action: 'saveMenu', pin: getSessionStaffPin(), item: { ...it, category: fallbackCat } });
+          await sendCommandToServer({ action: 'saveMenu', pin: getSessionStaffPin(), item: { ...it, category: fallbackCat } });
         }
+        showToast(`ลบหมวด "${cat}" แล้วครับ`);
       }
-      showToast(`ลบหมวด "${cat}" แล้วครับ`);
     }
 
     async function toggleBestSeller(menuId) {
       const target = state.menu.find(m => m.id === menuId);
       if (!target) return;
-      target.bestSeller = !target.bestSeller;
-      saveState();
-      renderAll();
-      if (getApiUrl()) {
-        await postToCloud({ action: 'saveMenu', pin: getSessionStaffPin(), item: target });
+      const updated = { ...target, bestSeller: !target.bestSeller };
+      const res = await sendCommandToServer({ action: 'saveMenu', pin: getSessionStaffPin(), item: updated });
+      if (res && res.ok) {
+        showToast(updated.bestSeller ? `ตั้ง "${target.name}" เป็นเมนูขายดี/แนะนำแล้ว` : `ยกเลิกสถานะขายดีของ "${target.name}" แล้ว`);
       }
-      showToast(target.bestSeller ? `ตั้ง "${target.name}" เป็นเมนูขายดี/แนะนำแล้ว` : `ยกเลิกสถานะขายดีของ "${target.name}" แล้ว`);
     }
 
     function populateCategorySelect(selectedVal) {
@@ -1916,7 +1890,11 @@
       }
 
       if (!state.categories.includes(category)) {
-        state.categories.push(category);
+        await sendCommandToServer({
+          action: 'saveCategories',
+          pin: getSessionStaffPin(),
+          categories: [...state.categories, category]
+        });
       }
 
       const existing = id ? state.menu.find(m => m.id === id) : null;
@@ -1932,33 +1910,21 @@
         available: existing ? existing.available : true
       };
 
-      if (existing) {
-        state.menu = state.menu.map(m => m.id === id ? menuObj : m);
-      } else {
-        state.menu.push(menuObj);
+      const res = await sendCommandToServer({ action: 'saveMenu', pin: getSessionStaffPin(), item: menuObj });
+      if (res && res.ok) {
+        closeEditMenuModal();
+        showToast(existing ? `แก้ไขเมนู "${name}" แล้วครับ` : `เพิ่มเมนู "${name}" แล้วครับ`);
       }
-
-      saveState();
-      closeEditMenuModal();
-      renderAll();
-
-      if (getApiUrl()) {
-        await postToCloud({ action: 'saveMenu', pin: getSessionStaffPin(), item: menuObj });
-      }
-      showToast(existing ? `แก้ไขเมนู "${name}" แล้วครับ` : `เพิ่มเมนู "${name}" แล้วครับ`);
     }
 
     async function deleteMenuItem(menuId) {
       const target = state.menu.find(m => m.id === menuId);
       if (!target) return;
       if (!window.confirm(`ต้องการลบเมนู "${target.name}" ใช่หรือไม่?`)) return;
-      state.menu = state.menu.filter(m => m.id !== menuId);
-      saveState();
-      renderAll();
-      if (getApiUrl()) {
-        await postToCloud({ action: 'deleteMenu', pin: getSessionStaffPin(), menuId });
+      const res = await sendCommandToServer({ action: 'deleteMenu', pin: getSessionStaffPin(), menuId });
+      if (res && res.ok) {
+        showToast(`ลบเมนู "${target.name}" แล้วครับ`);
       }
-      showToast(`ลบเมนู "${target.name}" แล้วครับ`);
     }
 
     async function addAddonItem() {
@@ -1976,27 +1942,26 @@
         return;
       }
 
-      state.addons.push({
-        id: 'a_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
-        label,
-        price
-      });
-      saveState();
-      renderAll();
-      if (getApiUrl()) {
-        await postToCloud({ action: 'saveAddons', pin: getSessionStaffPin(), addons: state.addons });
+      const nextAddons = [
+        ...state.addons,
+        {
+          id: 'a_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+          label,
+          price
+        }
+      ];
+      const res = await sendCommandToServer({ action: 'saveAddons', pin: getSessionStaffPin(), addons: nextAddons });
+      if (res && res.ok) {
+        showToast(`เพิ่มของเสริม "${label}" แล้วครับ`);
       }
-      showToast(`เพิ่มของเสริม "${label}" แล้วครับ`);
     }
 
     async function deleteAddonItem(addonId) {
-      state.addons = state.addons.filter(a => a.id !== addonId);
-      saveState();
-      renderAll();
-      if (getApiUrl()) {
-        await postToCloud({ action: 'saveAddons', pin: getSessionStaffPin(), addons: state.addons });
+      const nextAddons = state.addons.filter(a => a.id !== addonId);
+      const res = await sendCommandToServer({ action: 'saveAddons', pin: getSessionStaffPin(), addons: nextAddons });
+      if (res && res.ok) {
+        showToast('ลบของเสริมแล้วครับ');
       }
-      showToast('ลบของเสริมแล้วครับ');
     }
 
     function setStaffTab(tab) {
@@ -2006,63 +1971,55 @@
     }
 
     async function toggleMenuAvailability(menuId) {
-      let updatedItem = null;
-      state.menu = state.menu.map(m => {
-        if (m.id === menuId) {
-          updatedItem = { ...m, available: !m.available };
-          return updatedItem;
-        }
-        return m;
+      const target = state.menu.find(m => m.id === menuId);
+      if (!target) return;
+      await sendCommandToServer({
+        action: 'saveMenu',
+        pin: getSessionStaffPin(),
+        item: { ...target, available: !target.available }
       });
-      saveState();
-      renderAll();
-      if (getApiUrl() && updatedItem) {
-        await postToCloud({ action: 'saveMenu', pin: getSessionStaffPin(), item: updatedItem });
-      }
     }
 
     async function updateOrderStatus(orderId, nextStatus) {
       const target = state.orders.find(o => o.id === orderId);
-      if (!target) return;
-      target.status = nextStatus;
-      if (nextStatus === 'cooking' && target.payMethod === 'cash') {
-        target.payStatus = 'paid';
-      }
-      saveState();
-      renderAll();
-
-      if (getApiUrl()) {
-        await postToCloud({ action: 'updateOrderStatus', pin: getSessionStaffPin(), orderId, status: nextStatus });
-      }
-
-      if (nextStatus === 'ready') {
-        showToast(`🔔 เสร็จแล้ว! เรียกคิว #${target.queueNo} (คุณ ${target.customerName}) มารับได้เลย`);
+      const res = await sendCommandToServer({
+        action: 'updateOrderStatus',
+        pin: getSessionStaffPin(),
+        orderId,
+        status: nextStatus
+      });
+      if (res && res.ok && nextStatus === 'ready') {
+        const labelQueue = res.order?.queueNo || target?.queueNo || '';
+        const labelName = res.order?.customerName || target?.customerName || '';
+        showToast(`🔔 เสร็จแล้ว! เรียกคิว #${labelQueue} (คุณ ${labelName}) มารับได้เลย`);
       }
     }
 
     async function cancelOrder(orderId) {
-      state.orders = state.orders.filter(o => o.id !== orderId);
-      state.myOrderIds = state.myOrderIds.filter(id => id !== orderId);
-      saveState();
-      renderAll();
-      if (getApiUrl()) {
-        await postToCloud({ action: 'cancelOrder', pin: getSessionStaffPin(), orderId });
+      const res = await sendCommandToServer({
+        action: 'cancelOrder',
+        pin: getSessionStaffPin(),
+        orderId
+      });
+      if (res && res.ok) {
+        state.myOrderIds = state.myOrderIds.filter(id => id !== orderId);
+        saveState();
+        showToast('ยกเลิกรายการคิวแล้ว');
       }
-      showToast('ยกเลิกรายการคิวแล้ว');
     }
 
     async function resetQueueData() {
       if (!window.confirm('ต้องการล้างรายการคิวทั้งหมดและรีเซ็ตเลขคิวกลับไปเริ่ม A01 ใช่หรือไม่?')) return;
-      state.orders = [];
-      state.myOrderIds = [];
-      state.queueCounter = 1;
-      state.notifiedReadyIds = [];
-      saveState();
-      renderAll();
-      if (getApiUrl()) {
-        await postToCloud({ action: 'resetQueue', pin: getSessionStaffPin() });
+      const res = await sendCommandToServer({
+        action: 'resetQueue',
+        pin: getSessionStaffPin()
+      });
+      if (res && res.ok) {
+        state.myOrderIds = [];
+        state.notifiedReadyIds = [];
+        saveState();
+        showToast('ล้างข้อมูลคิวทั้งหมดแล้ว');
       }
-      showToast('ล้างข้อมูลคิวทั้งหมดแล้ว');
     }
 
     function renderSettingsView() {
@@ -2200,9 +2157,7 @@
 
       state.cloudConfig = {
         ...state.cloudConfig,
-        appsScriptUrl: nextUrl,
-        shopName: nextShopName,
-        promptpayId: nextPromptpay
+        appsScriptUrl: nextUrl
       };
       saveState();
 
@@ -2210,14 +2165,13 @@
         const cfgPayload = { shopName: nextShopName, promptpayId: nextPromptpay };
         if (newPin) cfgPayload.staffPin = newPin;
 
-        const res = await postToCloud({
+        const res = await sendCommandToServer({
           action: 'saveConfig',
           pin: getSessionStaffPin(),
           config: cfgPayload
         });
         if (res && res.ok) {
           if (newPin) sessionStorage.setItem(STAFF_PIN_SESSION_KEY, newPin);
-          await syncFromCloud(false);
           showToast('บันทึกและซิงก์ข้อมูลเรียบร้อยแล้วครับ');
         }
       } else {
