@@ -179,7 +179,7 @@
             <button type="button" onclick="selectPayMethod('qr')" id="payBtnQr"
               class="p-3 rounded-2xl border-2 border-amber-600 bg-amber-50/70 text-left transition">
               <div class="font-bold text-xs text-amber-900">📲 PromptPay QR</div>
-              <div class="text-[11px] text-amber-800/80 mt-0.5">จ่ายผ่าน QR แล้วเข้าครัวอัตโนมัติ</div>
+              <div class="text-[11px] text-amber-800/80 mt-0.5">สแกนโอนตามยอด ระบบตรวจเงินเข้าเอง</div>
             </button>
             <button type="button" onclick="selectPayMethod('cash')" id="payBtnCash"
               class="p-3 rounded-2xl border border-stone-200 bg-white text-left transition">
@@ -189,7 +189,7 @@
           </div>
         </div>
 
-        <!-- PromptPay QR Panel -->
+        <!-- PromptPay QR Panel (No slip upload needed) -->
         <div id="qrPaymentBox" class="bg-sky-50 border border-sky-200 rounded-2xl p-3.5 mb-4">
           <div class="flex items-center justify-between gap-2 mb-2">
             <div>
@@ -201,14 +201,9 @@
 
           <div class="flex flex-col items-center bg-white rounded-xl p-3 border border-sky-100">
             <canvas id="promptpayCanvas" width="168" height="168" class="rounded-lg"></canvas>
-            <p class="text-[11px] text-stone-500 mt-2 text-center">สแกน QR เพื่อโอนเงินตามยอด แล้วแนบหรือยืนยันสลิปด้านล่าง</p>
-          </div>
-
-          <div class="mt-3 space-y-2">
-            <label class="block text-[11px] font-semibold text-sky-950">แนบรูปสลิปโอนเงิน (จำลอง/ตรวจสอบ)</label>
-            <input id="slipFileInput" type="file" accept="image/*" onchange="handleSlipChange(event)"
-              class="block w-full text-xs text-stone-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-sky-100 file:text-sky-900 hover:file:bg-sky-200" />
-            <div id="slipPreviewBox" class="hidden text-[11px] text-emerald-700 font-medium bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5"></div>
+            <p class="text-[11px] text-stone-600 mt-2 text-center leading-relaxed">
+              สแกน QR แล้วโอนตามยอดที่แสดงได้เลย ไม่ต้องแนบสลิปหรือกรอกรหัสเพิ่ม หลังกดส่งบิลระบบจะตรวจยอดเงินเข้าให้เองอัตโนมัติครับ
+            </p>
           </div>
         </div>
 
@@ -307,8 +302,8 @@
     const SHOP_LOGO_EMOJI = '🍽️';
     const SHOP_BANNER_URL = '';
 
-    const STORAGE_KEY = 'thai_food_queue_frontend_v1';
-    const OUTBOX_KEY = 'thai_food_pending_outbox_v1';
+    const STORAGE_KEY = 'thai_food_queue_frontend_v2';
+    const OUTBOX_KEY = 'thai_food_pending_outbox_v2';
     const STAFF_UNLOCK_KEY = 'thai_food_staff_unlocked_v3';
     const STAFF_PIN_SESSION_KEY = 'thai_food_staff_pin_v3';
     const DEFAULT_LOCAL_PIN = '1234';
@@ -320,6 +315,8 @@
     let titleTapCount = 0;
     let titleTapTimer = null;
     let syncTimer = null;
+    let paymentPollTimer = null;
+    let isCheckingPayment = false;
     let pollSeq = 0;
     let mutationSeq = 0;
     let activeMutations = 0;
@@ -423,6 +420,9 @@
             state.myOrderIds = state.myOrderIds.map(id => id === job.tempId ? res.order.id : id);
             saveState();
             renderAll();
+            if (res.order.status === 'pending_payment') {
+              checkSingleOrderPayment(res.order.id, true);
+            }
           } else {
             remaining.push(job);
           }
@@ -431,6 +431,44 @@
         saveOutbox();
       } finally {
         isFlushingOutbox = false;
+      }
+    }
+
+    async function checkSingleOrderPayment(orderId, silent = true) {
+      const apiUrl = getApiUrl();
+      if (!apiUrl || !orderId || isCheckingPayment) return;
+      isCheckingPayment = true;
+      try {
+        const url = `${apiUrl}${apiUrl.includes('?') ? '&' : '?'}action=checkPayment&orderId=${encodeURIComponent(orderId)}&_t=${Date.now()}`;
+        const res = await fetch(url, { method: 'GET', cache: 'no-store' });
+        const json = await res.json();
+        if (json && json.ok) {
+          if (json.data) {
+            applyServerState(json.data);
+          } else if (json.order) {
+            const idx = state.orders.findIndex(o => o.id === json.order.id);
+            if (idx !== -1) state.orders[idx] = json.order;
+            saveState();
+            renderAll();
+          }
+          if (json.paid) {
+            showToast(`💳 ตรวจพบยอดเงินคิว #${json.order?.queueNo || ''} แล้ว ส่งเข้าห้องครัวแล้วครับ`);
+          } else if (!silent) {
+            showToast('กำลังรอตรวจยอดเงินเข้า ลองโอนตามยอดแล้วระบบจะอัปเดตให้เองครับ');
+          }
+        }
+      } catch (e) {
+        if (!silent) showToast('เช็กยอดเงินไม่สำเร็จชั่วคราว ระบบจะลองใหม่อัตโนมัติครับ');
+      } finally {
+        isCheckingPayment = false;
+      }
+    }
+
+    async function pollPendingQrPayments(silent = true) {
+      const myOrders = getMyOrdersOnly();
+      const waitingQr = myOrders.filter(o => !o.isLocalPending && o.payMethod === 'qr' && o.status === 'pending_payment');
+      for (const ord of waitingQr) {
+        await checkSingleOrderPayment(ord.id, silent);
       }
     }
 
@@ -510,6 +548,8 @@
 
     function startAutoSyncLoop() {
       clearInterval(syncTimer);
+      clearInterval(paymentPollTimer);
+
       syncTimer = setInterval(() => {
         if (document.hidden) return;
         const activeTag = document.activeElement?.tagName;
@@ -522,16 +562,26 @@
           syncFromCloud(true);
         }
       }, 10000);
+
+      paymentPollTimer = setInterval(() => {
+        if (document.hidden || activeMutations > 0) return;
+        const hasPendingQr = getMyOrdersOnly().some(o => !o.isLocalPending && o.payMethod === 'qr' && o.status === 'pending_payment');
+        if (hasPendingQr) {
+          pollPendingQrPayments(true);
+        }
+      }, 4000);
     }
 
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && activeMutations === 0) {
         syncFromCloud(true);
+        pollPendingQrPayments(true);
       }
     });
 
     window.addEventListener('online', () => {
       flushPendingOutbox();
+      pollPendingQrPayments(true);
     });
 
     function addSyncLog(mode, summary) {
@@ -691,7 +741,7 @@
           return {
             view: 'customer',
             customerTab: parsed.customerTab === 'status' ? 'status' : 'menu',
-            staffTab: parsed.staffTab || 'pending_cash',
+            staffTab: parsed.staffTab || 'pending_payment',
             selectedCategory: parsed.selectedCategory || 'ทั้งหมด',
             customerName: parsed.customerName || '',
             categories,
@@ -715,7 +765,7 @@
       return {
         view: 'customer',
         customerTab: 'menu',
-        staffTab: 'pending_cash',
+        staffTab: 'pending_payment',
         selectedCategory: 'ทั้งหมด',
         customerName: '',
         categories: [...FALLBACK_CATEGORIES],
@@ -793,7 +843,6 @@
     let modalSpicy = 'เผ็ดกลาง';
     let modalAddons = [];
     let checkoutPayMethod = 'qr';
-    let uploadedSlipName = '';
 
     function playReadySound() {
       try {
@@ -955,6 +1004,7 @@
 
     function getStatusThai(order) {
       if (order.isLocalPending) return 'บันทึกแล้ว • กำลังส่งคิว';
+      if (order.status === 'pending_payment') return 'รอตรวจยอดเงิน QR อัตโนมัติ';
       if (order.status === 'pending_cash') return 'รอรับเงินสด';
       if (order.status === 'cooking') return 'กำลังทำ';
       if (order.status === 'ready') return 'เสร็จแล้ว! มารับได้เลย';
@@ -1016,7 +1066,7 @@
         btnCfg.classList.add('hidden');
       }
 
-      const activeStaffCount = state.orders.filter(o => !o.isLocalPending && (o.status === 'pending_cash' || o.status === 'cooking' || o.status === 'ready')).length;
+      const activeStaffCount = state.orders.filter(o => !o.isLocalPending && (o.status === 'pending_payment' || o.status === 'pending_cash' || o.status === 'cooking' || o.status === 'ready')).length;
       const badge = document.getElementById('staffBadgeCount');
       if (staffUnlocked && activeStaffCount > 0) {
         badge.textContent = activeStaffCount;
@@ -1198,11 +1248,19 @@
           </div>
 
           ${orders.map(o => {
-            const stepIdx = o.status === 'pending_cash' ? 1 : o.status === 'cooking' ? 2 : o.status === 'ready' ? 3 : 4;
+            const isPendingPay = !o.isLocalPending && o.status === 'pending_payment';
+            const isCashWait = !o.isLocalPending && o.status === 'pending_cash';
             const isReady = !o.isLocalPending && o.status === 'ready';
-            const isCashWait = o.status === 'pending_cash';
+            const stepIdx = (isPendingPay || isCashWait || o.isLocalPending) ? 1 : o.status === 'cooking' ? 2 : o.status === 'ready' ? 3 : 4;
+            const ppId = state.cloudConfig.promptpayId || '0812345678';
+            const qrCanvasId = `orderQr_${String(o.id).replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+
+            if (isPendingPay) {
+              setTimeout(() => drawQrOnCanvas(qrCanvasId, buildPromptPayPayload(ppId, o.total)), 0);
+            }
+
             return `
-              <div class="bg-white rounded-2xl p-3.5 border ${isReady ? 'border-emerald-500 ring-2 ring-emerald-200' : 'border-stone-200'} shadow-xs space-y-3">
+              <div class="bg-white rounded-2xl p-3.5 border ${isReady ? 'border-emerald-500 ring-2 ring-emerald-200' : isPendingPay ? 'border-sky-300' : 'border-stone-200'} shadow-xs space-y-3">
                 <div class="flex items-start justify-between gap-2">
                   <div>
                     <div class="flex items-center gap-2 flex-wrap">
@@ -1210,8 +1268,9 @@
                       <span class="text-xs font-bold text-amber-900 bg-amber-100 px-2 py-0.5 rounded-full">คุณ ${o.customerName}</span>
                       <span class="text-[11px] text-stone-400">${o.createdAt}</span>
                     </div>
-                    <div class="text-xs font-bold mt-1 ${isReady ? 'text-emerald-600' : o.isLocalPending ? 'text-amber-700' : isCashWait ? 'text-amber-700' : 'text-sky-700'}">
+                    <div class="text-xs font-bold mt-1 ${isReady ? 'text-emerald-600' : isPendingPay ? 'text-sky-700' : (o.isLocalPending || isCashWait) ? 'text-amber-700' : 'text-sky-700'}">
                       ${o.isLocalPending ? '⏳ บันทึกบิลไว้แล้ว • กำลังส่งเข้าระบบร้าน...' :
+                        isPendingPay ? '📲 รอตรวจยอดเงิน QR อัตโนมัติ (ระบบเช็กให้เองทุกไม่กี่วินาที)' :
                         isReady ? '✅ เสร็จแล้ว! เดินมารับที่จุดรับคิวได้เลย' :
                         isCashWait ? '💵 รอรับเงินสด (ยืนยันแล้วจะเริ่มทำ)' :
                         o.status === 'cooking' ? '🔥 กำลังปรุงอาหารให้คุณ...' : '🎉 รับอาหารเรียบร้อยแล้ว'}
@@ -1223,9 +1282,21 @@
                   </div>
                 </div>
 
+                ${isPendingPay ? `
+                  <div class="bg-sky-50 border border-sky-200 rounded-2xl p-3 flex flex-col items-center space-y-2">
+                    <div class="text-xs font-bold text-sky-950">โอนยอด ${formatBath(o.total)} ไปที่พร้อมเพย์ ${escapeHtml(ppId)}</div>
+                    <canvas id="${qrCanvasId}" width="148" height="148" class="rounded-lg bg-white p-1.5 border border-sky-100"></canvas>
+                    <p class="text-[11px] text-sky-800 text-center">โอนเสร็จแล้วเปิดหน้านี้ทิ้งไว้ได้เลย ระบบจะเปลี่ยนเป็น "กำลังทำ" ให้เองทันทีที่เงินเข้า</p>
+                    <button type="button" onclick="checkSingleOrderPayment('${escapeAttr(o.id)}', false)"
+                      class="px-3 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold">
+                      ↻ เช็กยอดเงินตอนนี้
+                    </button>
+                  </div>
+                ` : ''}
+
                 <div class="grid grid-cols-4 gap-1 pt-1">
                   ${[
-                    { n: 1, label: 'รับบิล/จ่าย' },
+                    { n: 1, label: isPendingPay ? 'รอเงินเข้า' : 'รับบิล/จ่าย' },
                     { n: 2, label: 'กำลังทำ' },
                     { n: 3, label: 'พร้อมรับ!' },
                     { n: 4, label: 'รับแล้ว' }
@@ -1263,6 +1334,9 @@
       state.customerTab = tab;
       saveState();
       renderAll();
+      if (tab === 'status') {
+        pollPendingQrPayments(true);
+      }
     }
 
     function selectCategory(cat) {
@@ -1413,9 +1487,6 @@
     function openCheckoutModal() {
       if (!state.cart.length) return;
       checkoutPayMethod = 'qr';
-      uploadedSlipName = '';
-      document.getElementById('slipFileInput').value = '';
-      document.getElementById('slipPreviewBox').classList.add('hidden');
 
       const nameInput = document.getElementById('checkoutCustomerName');
       nameInput.value = state.customerName || '';
@@ -1480,19 +1551,6 @@
       renderCheckoutDetails();
     }
 
-    function handleSlipChange(event) {
-      const file = event.target.files && event.target.files[0];
-      const box = document.getElementById('slipPreviewBox');
-      if (file) {
-        uploadedSlipName = file.name;
-        box.textContent = `✓ แนบสลิปแล้ว: ${file.name}`;
-        box.classList.remove('hidden');
-      } else {
-        uploadedSlipName = '';
-        box.classList.add('hidden');
-      }
-    }
-
     function renderCheckoutDetails() {
       const total = getCartTotal();
       document.getElementById('checkoutGrandTotal').textContent = formatBath(total);
@@ -1531,7 +1589,7 @@
         const payload = buildPromptPayPayload(ppId, total);
         drawQrOnCanvas('promptpayCanvas', payload);
 
-        submitBtn.textContent = 'ยืนยันชำระ QR & ส่งเข้าครัวทันที';
+        submitBtn.textContent = 'สร้างบิล QR & รอตรวจยอดเงินอัตโนมัติ';
         submitBtn.className = 'w-full py-3.5 rounded-2xl bg-sky-700 hover:bg-sky-800 text-white font-bold text-sm shadow-md transition';
       } else {
         btnCash.className = 'p-3 rounded-2xl border-2 border-amber-600 bg-amber-50/70 text-left transition';
@@ -1598,7 +1656,7 @@
         })),
         total,
         payMethod: isQr ? 'qr' : 'cash',
-        slipName: isQr ? (uploadedSlipName || 'qr_confirm.jpg') : ''
+        slipName: ''
       };
 
       const localOrderCard = {
@@ -1608,9 +1666,9 @@
         items: orderPayload.items,
         total,
         payMethod: isQr ? 'qr' : 'cash',
-        payStatus: isQr ? 'paid' : 'unpaid',
-        status: isQr ? 'cooking' : 'pending_cash',
-        slipName: orderPayload.slipName,
+        payStatus: 'unpaid',
+        status: isQr ? 'pending_payment' : 'pending_cash',
+        slipName: '',
         createdAt: nowTime,
         isLocalPending: true
       };
@@ -1627,24 +1685,26 @@
       closeCheckoutModal();
       renderAll();
       showToast(isQr
-        ? `บันทึกบิลคุณ ${customerName} แล้ว กำลังยืนยันเลขคิวกับร้าน...`
+        ? `สร้างบิล QR คุณ ${customerName} แล้ว ระบบกำลังออกคิวและรอตรวจยอดเงินเข้า...`
         : `บันทึกบิลเงินสดคุณ ${customerName} แล้ว กำลังออกเลขคิว...`);
 
-      flushPendingOutbox();
+      await flushPendingOutbox();
     }
 
     function renderStaffView() {
-      const paidOrders = state.orders.filter(o => !o.isLocalPending && (o.payStatus === 'paid' || o.payMethod === 'qr') && o.status !== 'pending_cash');
+      const paidOrders = state.orders.filter(o => !o.isLocalPending && o.payStatus === 'paid');
       const qrTotal = paidOrders.filter(o => o.payMethod === 'qr').reduce((s, o) => s + Number(o.total || 0), 0);
       const cashTotal = paidOrders.filter(o => o.payMethod === 'cash').reduce((s, o) => s + Number(o.total || 0), 0);
       const totalPaid = qrTotal + cashTotal;
 
+      const waitQrOrders = state.orders.filter(o => !o.isLocalPending && o.status === 'pending_payment');
       const cashOrders = state.orders.filter(o => !o.isLocalPending && o.status === 'pending_cash');
       const cookingOrders = state.orders.filter(o => !o.isLocalPending && o.status === 'cooking');
       const readyOrders = state.orders.filter(o => !o.isLocalPending && o.status === 'ready');
       const doneOrders = state.orders.filter(o => !o.isLocalPending && o.status === 'picked_up');
 
       const tabs = [
+        { id: 'pending_payment', label: '📲 รอเงิน QR', count: waitQrOrders.length },
         { id: 'pending_cash', label: '💵 รอรับเงิน', count: cashOrders.length },
         { id: 'cooking', label: '🔥 กำลังทำ', count: cookingOrders.length },
         { id: 'ready', label: '🔔 พร้อมรับ', count: readyOrders.length },
@@ -1653,7 +1713,8 @@
       ];
 
       let listToShow = [];
-      if (state.staffTab === 'pending_cash') listToShow = cashOrders;
+      if (state.staffTab === 'pending_payment') listToShow = waitQrOrders;
+      else if (state.staffTab === 'pending_cash') listToShow = cashOrders;
       else if (state.staffTab === 'cooking') listToShow = cookingOrders;
       else if (state.staffTab === 'ready') listToShow = readyOrders;
       else if (state.staffTab === 'picked_up') listToShow = doneOrders;
@@ -1661,7 +1722,7 @@
       return `
         <div class="bg-white border-b border-stone-200 px-3 py-2.5 space-y-2">
           <div class="flex items-center justify-between">
-            <span class="font-bold text-sm text-stone-900">จัดการคิว • รับเงินสด • ห้องครัว</span>
+            <span class="font-bold text-sm text-stone-900">จัดการคิว • ตรวจเงิน • ห้องครัว</span>
             <div class="flex items-center gap-2">
               <button onclick="syncFromCloud(false)" class="text-[11px] font-semibold text-sky-800 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded-lg">
                 ↻ ซิงก์
@@ -1715,7 +1776,9 @@
                       <span class="text-[11px] text-stone-400">${o.createdAt}</span>
                     </div>
                     <div class="text-[11px] mt-1 font-semibold ${o.payMethod === 'qr' ? 'text-sky-700' : 'text-amber-700'}">
-                      ${o.payMethod === 'qr' ? `📲 PromptPay QR (ชำระแล้ว${o.slipName ? ` • ${o.slipName}` : ''})` : `💵 เงินสด (${o.payStatus === 'paid' ? 'รับเงินแล้ว' : 'ยังไม่รับเงิน'})`}
+                      ${o.payMethod === 'qr'
+                        ? `📲 PromptPay QR (${o.payStatus === 'paid' ? `ชำระแล้ว${o.slipName ? ` • ${o.slipName}` : ''}` : 'รอตรวจยอดเงินเข้า'})`
+                        : `💵 เงินสด (${o.payStatus === 'paid' ? 'รับเงินแล้ว' : 'ยังไม่รับเงิน'})`}
                     </div>
                   </div>
                   <div class="text-right font-bold text-sm text-stone-900">${formatBath(o.total)}</div>
@@ -1735,6 +1798,17 @@
                 </div>
 
                 <div class="flex gap-2 pt-1">
+                  ${o.status === 'pending_payment' ? `
+                    <button onclick="confirmPaymentManualOrder('${o.id}')"
+                      class="flex-1 py-2.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white font-bold text-xs shadow-xs">
+                      ✓ ยืนยันเงินเข้าแล้ว → ส่งทำอาหาร
+                    </button>
+                    <button onclick="cancelOrder('${o.id}')"
+                      class="px-3 py-2.5 rounded-xl bg-rose-50 text-rose-700 font-bold text-xs">
+                      ยกเลิก
+                    </button>
+                  ` : ''}
+
                   ${o.status === 'pending_cash' ? `
                     <button onclick="updateOrderStatus('${o.id}', 'cooking')"
                       class="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs">
@@ -1765,6 +1839,18 @@
           </div>
         `}
       `;
+    }
+
+    async function confirmPaymentManualOrder(orderId) {
+      const res = await sendCommandToServer({
+        action: 'confirmPaymentManual',
+        pin: getSessionStaffPin(),
+        orderId,
+        slipName: 'staff_confirmed'
+      });
+      if (res && res.ok) {
+        showToast('ยืนยันการรับเงินแล้ว ส่งเข้าห้องครัวเรียบร้อยครับ');
+      }
     }
 
     function renderMenuAndAddonManager() {
@@ -2333,7 +2419,7 @@
     }
 
     renderAll();
-    syncFromCloud(true);
+    syncFromCloud(true).then(() => pollPendingQrPayments(true));
     startAutoSyncLoop();
   </script>
 </body>
