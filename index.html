@@ -328,6 +328,7 @@
     const STORAGE_KEY = 'thai_food_queue_frontend_v2';
     const OUTBOX_KEY = 'thai_food_pending_outbox_v2';
     const MENU_OPT_OVERRIDES_KEY = 'thai_food_menu_opt_overrides_v1';
+    const MENU_ORDER_OVERRIDE_KEY = 'thai_food_menu_order_override_v1';
     const STAFF_UNLOCK_KEY = 'thai_food_staff_unlocked_v3';
     const STAFF_PIN_SESSION_KEY = 'thai_food_staff_pin_v3';
     const DEFAULT_LOCAL_PIN = '1234';
@@ -348,6 +349,7 @@
     let isComposingText = false;
 
     let menuOptionOverrides = loadMenuOptionOverrides();
+    let menuOrderOverride = loadMenuOrderOverride();
     let state = loadState();
     let pendingOutbox = loadOutbox();
 
@@ -386,6 +388,41 @@
         updatedAt: Date.now()
       };
       saveMenuOptionOverrides();
+    }
+
+    function loadMenuOrderOverride() {
+      try {
+        const raw = localStorage.getItem(MENU_ORDER_OVERRIDE_KEY);
+        const parsed = raw ? JSON.parse(raw) : null;
+        if (parsed && Array.isArray(parsed.ids)) {
+          return { ids: parsed.ids, updatedAt: Number(parsed.updatedAt || 0) };
+        }
+        return null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function saveMenuOrderOverride(ids) {
+      menuOrderOverride = {
+        ids: Array.isArray(ids) ? [...ids] : [],
+        updatedAt: Date.now()
+      };
+      try {
+        localStorage.setItem(MENU_ORDER_OVERRIDE_KEY, JSON.stringify(menuOrderOverride));
+      } catch (e) {}
+    }
+
+    function sortMenuByOrderIds(menuList, orderIds) {
+      if (!Array.isArray(menuList) || !menuList.length) return [];
+      if (!Array.isArray(orderIds) || !orderIds.length) return [...menuList];
+      const rankMap = new Map();
+      orderIds.forEach((id, idx) => rankMap.set(String(id), idx));
+      return [...menuList].sort((a, b) => {
+        const ra = rankMap.has(String(a.id)) ? rankMap.get(String(a.id)) : Number.MAX_SAFE_INTEGER;
+        const rb = rankMap.has(String(b.id)) ? rankMap.get(String(b.id)) : Number.MAX_SAFE_INTEGER;
+        return ra - rb;
+      });
     }
 
     document.addEventListener('compositionstart', () => { isComposingText = true; });
@@ -567,7 +604,7 @@
         };
       }
       if (Array.isArray(remoteData.menu)) {
-        state.menu = remoteData.menu.map(m => {
+        const normalizedList = remoteData.menu.map(m => {
           const normalized = normalizeMenuItem(m);
           const ov = menuOptionOverrides[m?.id];
           if (ov) {
@@ -584,6 +621,28 @@
           }
           return normalized;
         });
+
+        const serverOrder = Array.isArray(remoteData.menuOrder) ? remoteData.menuOrder.map(String) : [];
+        const localOrder = menuOrderOverride?.ids || [];
+        const currentIds = state.menu.map(x => String(x.id));
+        const serverIds = normalizedList.map(x => String(x.id));
+        const serverMatchesLocalOrder =
+          localOrder.length > 0 &&
+          JSON.stringify(serverIds) === JSON.stringify(localOrder);
+
+        if (serverMatchesLocalOrder) {
+          menuOrderOverride = null;
+          try { localStorage.removeItem(MENU_ORDER_OVERRIDE_KEY); } catch (e) {}
+          state.menu = normalizedList;
+        } else if (localOrder.length > 0) {
+          state.menu = sortMenuByOrderIds(normalizedList, localOrder);
+        } else if (serverOrder.length > 0) {
+          state.menu = sortMenuByOrderIds(normalizedList, serverOrder);
+        } else if (currentIds.length > 0) {
+          state.menu = sortMenuByOrderIds(normalizedList, currentIds);
+        } else {
+          state.menu = normalizedList;
+        }
       }
       if (Array.isArray(remoteData.categories)) {
         state.categories = normalizeCategories(remoteData.categories, state.menu);
@@ -962,9 +1021,11 @@
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
-          const menu = Array.isArray(parsed.menu)
+          const rawMenu = Array.isArray(parsed.menu)
             ? parsed.menu.map(normalizeMenuItem)
             : [];
+          const orderIds = menuOrderOverride?.ids || [];
+          const menu = orderIds.length ? sortMenuByOrderIds(rawMenu, orderIds) : rawMenu;
           const categories = normalizeCategories(parsed.categories, menu);
           const savedCfg = parsed.cloudConfig || {};
           return {
@@ -2287,8 +2348,8 @@
           <div class="bg-white rounded-2xl p-3.5 border border-stone-200 space-y-3">
             <div class="flex items-center justify-between gap-2">
               <div>
-                <h3 class="font-bold text-sm text-stone-900">จัดการเมนู แนะนำ/ขายดี และราคา (${state.menu.length})</h3>
-                <p class="text-[11px] text-stone-500">เปิด/ปิดความเผ็ดและของเสริมเฉพาะบางเมนูได้ทันที</p>
+                <h3 class="font-bold text-sm text-stone-900">จัดการลำดับเมนู แนะนำ/ขายดี และราคา (${state.menu.length})</h3>
+                <p class="text-[11px] text-stone-500">กดปุ่ม ↑ ↓ เพื่อขยับลำดับเมนูอาหารบนหน้าลูกค้าได้ทันที</p>
               </div>
               <button onclick="openAddMenuModal()"
                 class="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shrink-0">
@@ -2297,15 +2358,18 @@
             </div>
 
             <div class="space-y-2">
-              ${state.menu.map(rawM => {
+              ${state.menu.map((rawM, idx) => {
                 const m = normalizeMenuItem(rawM);
                 const itemSpicy = canItemUseSpicy(m);
                 const itemAddonsEnabled = canItemUseAddons(m);
                 const hasCustomAddons = Array.isArray(m.customAddons) && m.customAddons.length > 0;
+                const isFirst = idx === 0;
+                const isLast = idx === state.menu.length - 1;
                 return `
                 <div class="rounded-2xl p-3 border border-stone-200 bg-stone-50/60 space-y-2">
                   <div class="flex items-center justify-between gap-2">
                     <div class="flex items-center gap-2.5 min-w-0">
+                      <span class="text-[11px] font-extrabold text-stone-400 w-5 text-center shrink-0">${idx + 1}</span>
                       ${renderMenuThumb(m, 'w-12 h-12 rounded-xl object-cover border border-stone-200 shrink-0', 'w-12 h-12 rounded-xl bg-amber-50 border border-amber-100 flex items-center justify-center text-2xl shrink-0')}
                       <div class="min-w-0">
                         <div class="flex items-center gap-1.5 flex-wrap">
@@ -2316,6 +2380,19 @@
                         </div>
                         <div class="text-[11px] font-semibold text-amber-700">${formatBath(m.price)} <span class="text-stone-400 font-normal">• ${m.category}</span></div>
                       </div>
+                    </div>
+
+                    <div class="flex flex-col gap-1 shrink-0">
+                      <button type="button" ${isFirst ? 'disabled' : ''} onclick="moveMenuItem('${m.id}', -1)"
+                        class="w-7 h-7 rounded-lg text-xs font-extrabold flex items-center justify-center transition ${isFirst ? 'bg-stone-100 text-stone-300 cursor-not-allowed' : 'bg-white border border-stone-300 text-stone-800 hover:bg-amber-50 active:scale-95'}"
+                        title="เลื่อนขึ้น">
+                        ↑
+                      </button>
+                      <button type="button" ${isLast ? 'disabled' : ''} onclick="moveMenuItem('${m.id}', 1)"
+                        class="w-7 h-7 rounded-lg text-xs font-extrabold flex items-center justify-center transition ${isLast ? 'bg-stone-100 text-stone-300 cursor-not-allowed' : 'bg-white border border-stone-300 text-stone-800 hover:bg-amber-50 active:scale-95'}"
+                        title="เลื่อนลง">
+                        ↓
+                      </button>
                     </div>
                   </div>
                   <div class="flex items-center justify-end gap-1.5 flex-wrap">
@@ -2383,6 +2460,36 @@
           </div>
         </div>
       `;
+    }
+
+    async function moveMenuItem(menuId, direction) {
+      const idx = state.menu.findIndex(m => m.id === menuId);
+      if (idx === -1) return;
+      const targetIdx = idx + Number(direction || 0);
+      if (targetIdx < 0 || targetIdx >= state.menu.length) return;
+
+      const movedItem = state.menu[idx];
+      const nextMenu = [...state.menu];
+      nextMenu.splice(idx, 1);
+      nextMenu.splice(targetIdx, 0, movedItem);
+
+      const orderedIds = nextMenu.map(m => m.id);
+      state.menu = nextMenu;
+      saveMenuOrderOverride(orderedIds);
+      saveState();
+      renderAll();
+
+      const res = await sendCommandToServer({
+        action: 'saveMenuOrder',
+        pin: getSessionStaffPin(),
+        menuIds: orderedIds
+      }, { silentToast: true });
+
+      if (res && res.ok) {
+        showToast(direction < 0 ? `เลื่อน "${movedItem.name}" ขึ้นแล้วครับ` : `เลื่อน "${movedItem.name}" ลงแล้วครับ`);
+      } else {
+        showToast(direction < 0 ? `เลื่อน "${movedItem.name}" ขึ้นในเครื่องแล้ว` : `เลื่อน "${movedItem.name}" ลงในเครื่องแล้ว`);
+      }
     }
 
     async function toggleItemSpicy(menuId) {
