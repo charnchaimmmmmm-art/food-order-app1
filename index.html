@@ -34,7 +34,7 @@
           </div>
           <div class="min-w-0">
             <h1 id="shopTitleHeader" class="font-bold text-sm text-stone-900 truncate">ครัวบ้านสวน • สั่ง & รับคิว</h1>
-            <p id="shopSubtitleHeader" class="text-[11px] text-stone-500 truncate">สั่งง่าย ดูสถานะสด เสร็จแล้วรับได้เลย</p>
+            <p id="shopSubtitleHeader" class="text-[11px] text-stone-500 truncate">สั่งง่าย รับเองที่จุดรับคิว เสร็จแล้วเรียกชื่อ</p>
           </div>
         </div>
 
@@ -92,7 +92,7 @@
           </div>
 
           <div>
-            <label class="block text-xs font-bold text-stone-700 mb-1.5">เพิ่มเติม / ท็อปปิ้ง</label>
+            <label class="block text-xs font-bold text-stone-700 mb-1.5">เพิ่มเติม / ท็อปปิ้ง (ของเสริม)</label>
             <div id="addonChoices" class="space-y-2"></div>
           </div>
 
@@ -125,12 +125,24 @@
           <button onclick="closeCheckoutModal()" class="w-8 h-8 rounded-full bg-stone-100 text-stone-600 flex items-center justify-center text-sm font-bold">✕</button>
         </div>
 
-        <div id="checkoutItemsList" class="my-3 space-y-2 max-h-44 overflow-y-auto pr-1"></div>
+        <div id="checkoutItemsList" class="my-3 space-y-2 max-h-40 overflow-y-auto pr-1"></div>
+
+        <!-- Customer Pickup Name Input & Duplicate Warning -->
+        <div class="bg-amber-50/70 rounded-2xl p-3 border border-amber-200/80 mb-3 space-y-1.5">
+          <div class="flex items-center justify-between">
+            <label for="checkoutCustomerName" class="text-xs font-bold text-stone-800">ชื่อของคุณสำหรับเรียกมารับอาหาร *</label>
+            <span class="text-[10px] font-semibold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full">ไม่มีเสิร์ฟ • มารับเอง</span>
+          </div>
+          <input id="checkoutCustomerName" type="text" oninput="onCheckoutNameInput(this.value)"
+            placeholder="เช่น คุณเอ็ม, พี่บี, น้องก้อง"
+            class="w-full px-3 py-2 text-sm font-semibold rounded-xl border border-stone-300 bg-white focus:outline-none focus:border-amber-500" />
+          <div id="duplicateNameAlert" class="hidden text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-2"></div>
+        </div>
 
         <div class="bg-stone-50 rounded-2xl p-3 border border-stone-200/80 mb-3.5">
           <div class="flex items-center justify-between text-xs text-stone-500 mb-1">
-            <span>จุดรับ / โต๊ะ</span>
-            <span id="checkoutTableLabel" class="font-semibold text-stone-700"></span>
+            <span>วิธีรับอาหาร</span>
+            <span class="font-semibold text-stone-700">รับเองที่จุดรับคิว</span>
           </div>
           <div class="flex items-center justify-between text-sm font-bold text-stone-900">
             <span>ยอดรวมทั้งหมด</span>
@@ -180,9 +192,9 @@
 
         <!-- Cash Notice Panel -->
         <div id="cashPaymentBox" class="hidden bg-amber-50 border border-amber-200 rounded-2xl p-3.5 mb-4 text-xs text-amber-950 space-y-1">
-          <div class="font-bold">💵 ชำระเงินสดที่เคาน์เตอร์ / พนักงาน</div>
+          <div class="font-bold">💵 ชำระเงินสดที่จุดรับ / เคาน์เตอร์</div>
           <p class="text-[11px] text-amber-900/90 leading-relaxed">
-            เมื่อกดส่งออเดอร์ ระบบจะออกเลขคิวและตั้งสถานะเป็น <b>"รอรับเงินสด"</b> ก่อน เมื่อชำระเงินสดและพนักงานกดยืนยันแล้ว ออเดอร์จะส่งเข้าห้องครัวทันทีครับ
+            เมื่อกดส่งออเดอร์ ระบบจะออกคิวและตั้งสถานะเป็น <b>"รอรับเงินสด"</b> ก่อน เมื่อชำระเงินสดและพนักงานกดยืนยันแล้ว ออเดอร์จะส่งเข้าห้องครัวทันทีครับ
           </p>
         </div>
 
@@ -193,12 +205,62 @@
       </div>
     </div>
 
+    <!-- Edit Menu Modal (Staff Menu Management) -->
+    <div id="editMenuModal" class="hidden fixed inset-0 z-50 bg-black/55 backdrop-blur-[1px] flex items-center justify-center p-4">
+      <div class="w-full max-w-md bg-white rounded-3xl p-4 shadow-2xl space-y-3">
+        <div class="flex items-center justify-between pb-2 border-b border-stone-100">
+          <h3 id="editMenuModalTitle" class="font-bold text-sm text-stone-900">แก้ไขเมนู</h3>
+          <button onclick="closeEditMenuModal()" class="w-8 h-8 rounded-full bg-stone-100 text-stone-600 flex items-center justify-center text-xs font-bold">✕</button>
+        </div>
+        <input id="editMenuId" type="hidden" />
+        <div class="grid grid-cols-4 gap-2">
+          <div>
+            <label class="block text-[10px] font-bold text-stone-600 mb-1">อิโมจิ</label>
+            <input id="editMenuEmoji" type="text" value="🍽️"
+              class="w-full px-2.5 py-2 text-center text-base rounded-xl border border-stone-300" />
+          </div>
+          <div class="col-span-3">
+            <label class="block text-[10px] font-bold text-stone-600 mb-1">ชื่อเมนู *</label>
+            <input id="editMenuName" type="text" placeholder="ชื่ออาหาร"
+              class="w-full px-3 py-2 text-xs rounded-xl border border-stone-300" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[10px] font-bold text-stone-600 mb-1">ราคา (บาท) *</label>
+            <input id="editMenuPrice" type="number" min="0" step="1" placeholder="60"
+              class="w-full px-3 py-2 text-xs rounded-xl border border-stone-300" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-stone-600 mb-1">หมวดหมู่</label>
+            <input id="editMenuCategory" type="text" list="categorySuggestions" placeholder="จานหลัก"
+              class="w-full px-3 py-2 text-xs rounded-xl border border-stone-300" />
+            <datalist id="categorySuggestions">
+              <option value="จานหลัก"></option>
+              <option value="ก๋วยเตี๋ยว"></option>
+              <option value="ของทานเล่น"></option>
+              <option value="เครื่องดื่ม"></option>
+            </datalist>
+          </div>
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold text-stone-600 mb-1">รายละเอียดสั้นๆ</label>
+          <input id="editMenuDesc" type="text" placeholder="เช่น ผัดสดใหม่ทุกจาน"
+            class="w-full px-3 py-2 text-xs rounded-xl border border-stone-300" />
+        </div>
+        <div class="flex gap-2 pt-1">
+          <button onclick="closeEditMenuModal()" class="flex-1 py-2.5 rounded-xl bg-stone-100 text-stone-700 font-bold text-xs">ยกเลิก</button>
+          <button onclick="saveMenuModal()" class="flex-1 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs">บันทึกเมนู</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Toast Notification -->
     <div id="toastBox" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 max-w-xs w-[90%] bg-stone-900 text-white text-xs font-medium px-3.5 py-2.5 rounded-2xl shadow-xl text-center"></div>
   </div>
 
   <script>
-    const STORAGE_KEY = 'thai_food_queue_app_v2';
+    const STORAGE_KEY = 'thai_food_queue_app_v3';
     const STAFF_UNLOCK_KEY = 'thai_food_staff_unlocked_v1';
     const STAFF_PIN = '1234';
 
@@ -211,12 +273,13 @@
       { id: 'm6', name: 'ชาไทยเย็น', price: 35, category: 'เครื่องดื่ม', emoji: '🧋', available: true, desc: 'ชาใต้สีส้มเข้มข้น หอมมันกำลังดี' }
     ];
 
-    const SPICY_OPTIONS = ['ไม่เผ็ด', 'เผ็ดน้อย', 'เผ็ดกลาง', 'เผ็ดมาก'];
-    const ADDON_OPTIONS = [
-      { label: 'เพิ่มไข่ดาว', price: 10 },
-      { label: 'พิเศษเพิ่มปริมาณ', price: 15 },
-      { label: 'เพิ่มลูกชิ้น/ท็อปปิ้ง', price: 15 }
+    const DEFAULT_ADDONS = [
+      { id: 'a1', label: 'เพิ่มไข่ดาว', price: 10 },
+      { id: 'a2', label: 'พิเศษเพิ่มปริมาณ', price: 15 },
+      { id: 'a3', label: 'เพิ่มลูกชิ้น/ท็อปปิ้ง', price: 15 }
     ];
+
+    const SPICY_OPTIONS = ['ไม่เผ็ด', 'เผ็ดน้อย', 'เผ็ดกลาง', 'เผ็ดมาก'];
 
     let staffUnlocked = checkInitialStaffAccess();
     let titleTapCount = 0;
@@ -278,8 +341,9 @@
             customerTab: parsed.customerTab === 'status' ? 'status' : 'menu',
             staffTab: parsed.staffTab || 'pending_cash',
             selectedCategory: parsed.selectedCategory || 'ทั้งหมด',
-            tableNo: parsed.tableNo || 'โต๊ะ 05',
+            customerName: parsed.customerName || '',
             menu: Array.isArray(parsed.menu) && parsed.menu.length ? parsed.menu : DEFAULT_MENU,
+            addons: Array.isArray(parsed.addons) ? parsed.addons : DEFAULT_ADDONS,
             orders: Array.isArray(parsed.orders) ? parsed.orders : [],
             cart: Array.isArray(parsed.cart) ? parsed.cart : [],
             myOrderIds: Array.isArray(parsed.myOrderIds) ? parsed.myOrderIds : [],
@@ -306,8 +370,9 @@
         customerTab: 'menu',
         staffTab: 'pending_cash',
         selectedCategory: 'ทั้งหมด',
-        tableNo: 'โต๊ะ 05',
+        customerName: '',
         menu: DEFAULT_MENU,
+        addons: DEFAULT_ADDONS,
         orders: [],
         cart: [],
         myOrderIds: [],
@@ -396,6 +461,30 @@
     function getMyOrdersOnly() {
       const idSet = new Set(state.myOrderIds || []);
       return state.orders.filter(o => idSet.has(o.id));
+    }
+
+    function normalizeNameKey(rawName) {
+      return String(rawName || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    }
+
+    function findActiveDuplicateNameOrders(rawName) {
+      const key = normalizeNameKey(rawName);
+      if (!key) return [];
+      return state.orders.filter(
+        o => o.status !== 'picked_up' && normalizeNameKey(o.customerName) === key
+      );
+    }
+
+    function suggestUniqueCustomerName(rawName) {
+      const clean = String(rawName || '').trim();
+      if (!clean) return '';
+      const activeSame = findActiveDuplicateNameOrders(clean);
+      if (!activeSame.length) return clean;
+      let idx = activeSame.length + 1;
+      while (findActiveDuplicateNameOrders(`${clean} (${idx})`).length > 0) {
+        idx += 1;
+      }
+      return `${clean} (${idx})`;
     }
 
     // PromptPay QR Generator (EMVCo standard payload + deterministic visual QR grid)
@@ -506,7 +595,7 @@
         timestamp: new Date().toLocaleString('th-TH'),
         action: actionLabel,
         queueNo: order.queueNo,
-        tableNo: order.tableNo,
+        customerName: order.customerName,
         items: itemsText,
         total: order.total,
         payMethod: order.payMethod === 'qr' ? 'PromptPay QR' : 'เงินสด',
@@ -515,7 +604,7 @@
 
       const mappedEntries = {};
       if (cfg.entryQueue) mappedEntries[cfg.entryQueue.trim()] = payload.queueNo;
-      if (cfg.entryTable) mappedEntries[cfg.entryTable.trim()] = payload.tableNo;
+      if (cfg.entryTable) mappedEntries[cfg.entryTable.trim()] = payload.customerName;
       if (cfg.entryItems) mappedEntries[cfg.entryItems.trim()] = payload.items;
       if (cfg.entryTotal) mappedEntries[cfg.entryTotal.trim()] = String(payload.total);
       if (cfg.entryPayMethod) mappedEntries[cfg.entryPayMethod.trim()] = payload.payMethod;
@@ -546,7 +635,7 @@
       state.sheetLogs.unshift({
         time: payload.timestamp,
         mode: sentLive ? 'ส่งตรงเข้า Google Form แล้ว' : 'บันทึกคิวรอส่ง/จำลอง',
-        summary: `คิว #${payload.queueNo} • ${payload.tableNo} • ${formatBath(payload.total)} • ${payload.payMethod} → ${payload.status}`
+        summary: `คิว #${payload.queueNo} • คุณ ${payload.customerName} • ${formatBath(payload.total)} • ${payload.payMethod} → ${payload.status}`
       });
       if (state.sheetLogs.length > 30) state.sheetLogs.pop();
       saveState();
@@ -558,10 +647,14 @@
         state.view = 'customer';
       }
 
+      if (state.selectedCategory !== 'ทั้งหมด' && !state.menu.some(m => m.category === state.selectedCategory)) {
+        state.selectedCategory = 'ทั้งหมด';
+      }
+
       document.getElementById('shopTitleHeader').textContent = state.sheetConfig.shopName || 'ครัวบ้านสวน • สั่ง & รับคิว';
       document.getElementById('shopSubtitleHeader').textContent = staffUnlocked
         ? 'โหมดร้าน/ครัวเปิดอยู่ (แตะชื่อร้าน 5 ครั้งเพื่อซ่อน)'
-        : 'สั่งง่าย ดูสถานะสด เสร็จแล้วรับได้เลย';
+        : 'สั่งง่าย รับเองที่จุดรับคิว เสร็จแล้วเรียกชื่อ';
 
       const btnC = document.getElementById('btnViewCustomer');
       const btnS = document.getElementById('btnViewStaff');
@@ -608,7 +701,7 @@
         newlyReady.forEach(o => state.notifiedReadyIds.push(o.id));
         saveState();
         playReadySound();
-        showToast(`🎉 คิว #${newlyReady[0].queueNo} เสร็จแล้ว! มารับอาหารได้เลยครับ`);
+        showToast(`🎉 คิว #${newlyReady[0].queueNo} (${newlyReady[0].customerName}) เสร็จแล้ว! มารับได้เลยครับ`);
       }
     }
 
@@ -634,16 +727,17 @@
         : state.menu.filter(m => m.category === state.selectedCategory);
 
       return `
-        <!-- Table / Pickup Point Selector & Sub-tabs -->
+        <!-- Self-Pickup Customer Name Input & Sub-tabs -->
         <div class="bg-white border-b border-stone-200 px-3.5 py-2.5 space-y-2.5">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs text-stone-500">จุดสั่ง / โต๊ะของคุณ:</span>
-            <select onchange="changeTableNo(this.value)"
-              class="text-xs font-bold text-stone-800 bg-stone-100 border border-stone-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-amber-500">
-              ${['โต๊ะ 01', 'โต๊ะ 02', 'โต๊ะ 03', 'โต๊ะ 04', 'โต๊ะ 05', 'จุดรับหน้าร้าน'].map(t =>
-                `<option value="${t}" ${state.tableNo === t ? 'selected' : ''}>${t}</option>`
-              ).join('')}
-            </select>
+          <div>
+            <div class="flex items-center justify-between gap-2 mb-1">
+              <label for="quickCustomerName" class="text-xs font-bold text-stone-800">ชื่อของคุณสำหรับเรียกมารับอาหาร</label>
+              <span class="text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">รับเอง • ไม่มีเสิร์ฟ</span>
+            </div>
+            <input id="quickCustomerName" type="text" value="${escapeAttr(state.customerName)}"
+              oninput="changeCustomerName(this.value)"
+              placeholder="พิมพ์ชื่อหรือชื่อเล่นของคุณ เช่น คุณเอ็ม, พี่บี"
+              class="w-full px-3 py-1.5 text-xs font-semibold text-stone-900 bg-stone-50 border border-stone-200 rounded-xl focus:outline-none focus:border-amber-500 focus:bg-white" />
           </div>
 
           <div class="grid grid-cols-2 gap-1.5 bg-stone-100 p-1 rounded-xl">
@@ -664,11 +758,11 @@
           <div class="mx-3.5 mt-3 p-3.5 rounded-2xl bg-emerald-600 text-white shadow-md pulse-ready">
             <div class="flex items-center justify-between gap-2">
               <div>
-                <div class="text-[11px] font-semibold uppercase tracking-wide text-emerald-100">พร้อมเสิร์ฟแล้ว</div>
+                <div class="text-[11px] font-semibold uppercase tracking-wide text-emerald-100">พร้อมรับอาหารแล้ว</div>
                 <div class="text-base font-bold mt-0.5">
-                  🎉 คิว ${readyMyOrders.map(o => '#' + o.queueNo).join(', ')} เสร็จแล้ว! มารับได้เลย
+                  🎉 คิว ${readyMyOrders.map(o => `#${o.queueNo} (${o.customerName})`).join(', ')} เสร็จแล้ว!
                 </div>
-                <p class="text-xs text-emerald-50 mt-0.5">เดินมารับอาหารที่เคาน์เตอร์รับคิวได้เลยครับ</p>
+                <p class="text-xs text-emerald-50 mt-0.5">เดินมารับอาหารที่จุดรับคิวได้เลยครับ (ไม่มีบริการเสิร์ฟ)</p>
               </div>
               <button onclick="setCustomerTab('status')"
                 class="bg-white text-emerald-700 font-bold text-xs px-3 py-2 rounded-xl shrink-0 shadow-xs">
@@ -683,7 +777,7 @@
           <div onclick="setCustomerTab('status')" class="mx-3.5 mt-3 p-3 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2 cursor-pointer">
             <div class="min-w-0">
               <div class="text-xs font-bold text-amber-950 truncate">
-                คิวล่าสุดของคุณ #${activeMyOrders[0].queueNo} • ${getStatusThai(activeMyOrders[0])}
+                คิวของคุณ #${activeMyOrders[0].queueNo} • คุณ ${activeMyOrders[0].customerName} • ${getStatusThai(activeMyOrders[0])}
               </div>
               <div class="text-[11px] text-amber-800 truncate">
                 ${activeMyOrders[0].items.map(i => `${i.name} x${i.qty}`).join(', ')}
@@ -697,7 +791,7 @@
           <!-- Category Tabs -->
           <div class="flex gap-2 overflow-x-auto no-scrollbar px-3.5 pt-3 pb-1">
             ${categories.map(cat => `
-              <button onclick="selectCategory('${cat}')"
+              <button onclick="selectCategory('${escapeAttr(cat)}')"
                 class="px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition ${state.selectedCategory === cat ? 'bg-stone-900 text-white' : 'bg-white text-stone-600 border border-stone-200'}">
                 ${cat}
               </button>
@@ -706,7 +800,7 @@
 
           <!-- Menu Cards -->
           <div class="p-3.5 space-y-2.5">
-            ${filteredMenu.map(item => `
+            ${filteredMenu.length ? filteredMenu.map(item => `
               <div class="bg-white rounded-2xl p-3 border border-stone-200/80 shadow-2xs flex items-center justify-between gap-3 ${item.available ? '' : 'opacity-60'}">
                 <div class="flex items-center gap-3 min-w-0">
                   <div class="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-100 flex items-center justify-center text-3xl shrink-0">
@@ -731,7 +825,11 @@
                   <span class="px-2.5 py-1.5 rounded-xl bg-stone-100 text-stone-400 text-xs font-semibold shrink-0">ของหมด</span>
                 `}
               </div>
-            `).join('')}
+            `).join('') : `
+              <div class="bg-white rounded-2xl p-8 text-center border border-stone-200 text-xs text-stone-500">
+                ยังไม่มีเมนูอาหารในระบบครับ
+              </div>
+            `}
           </div>
         ` : renderCustomerStatusTab(myOrders)}
       `;
@@ -743,7 +841,7 @@
           <div class="p-8 text-center space-y-3">
             <div class="text-4xl">🧾</div>
             <div class="font-bold text-sm text-stone-800">ยังไม่มีรายการคิวของคุณ</div>
-            <p class="text-xs text-stone-500">กดเลือกเมนูอาหารและส่งออเดอร์เพื่อรับเลขคิวและติดตามสถานะได้ทันที</p>
+            <p class="text-xs text-stone-500">กรอกชื่อของคุณ เลือกเมนูอาหาร และส่งออเดอร์เพื่อรับคิวและมารับเองเมื่อเสร็จครับ</p>
             <button onclick="setCustomerTab('menu')" class="px-4 py-2.5 rounded-xl bg-amber-600 text-white text-xs font-bold">
               ไปเลือกเมนูอาหาร
             </button>
@@ -754,7 +852,7 @@
       return `
         <div class="p-3.5 space-y-3">
           <div class="flex items-center justify-between">
-            <h2 class="font-bold text-sm text-stone-900">สถานะคิวของฉัน</h2>
+            <h2 class="font-bold text-sm text-stone-900">สถานะคิวของฉัน (มารับเอง)</h2>
             <button onclick="renderAll()" class="text-xs font-semibold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
               ↻ รีเฟรชสถานะ
             </button>
@@ -768,14 +866,14 @@
               <div class="bg-white rounded-2xl p-3.5 border ${isReady ? 'border-emerald-500 ring-2 ring-emerald-200' : 'border-stone-200'} shadow-xs space-y-3">
                 <div class="flex items-start justify-between gap-2">
                   <div>
-                    <div class="flex items-center gap-2">
+                    <div class="flex items-center gap-2 flex-wrap">
                       <span class="text-base font-extrabold text-stone-900">คิว #${o.queueNo}</span>
-                      <span class="text-[11px] bg-stone-100 text-stone-600 px-2 py-0.5 rounded-full font-medium">${o.tableNo}</span>
+                      <span class="text-xs font-bold text-amber-900 bg-amber-100 px-2 py-0.5 rounded-full">คุณ ${o.customerName}</span>
                       <span class="text-[11px] text-stone-400">${o.createdAt}</span>
                     </div>
                     <div class="text-xs font-bold mt-1 ${isReady ? 'text-emerald-600' : isCashWait ? 'text-amber-700' : 'text-sky-700'}">
-                      ${isReady ? '✅ เสร็จแล้ว! มารับอาหารได้เลย' :
-                        isCashWait ? '💵 รอพนักงานรับเงินสด (ยืนยันแล้วจะเริ่มทำ)' :
+                      ${isReady ? '✅ เสร็จแล้ว! เดินมารับที่จุดรับคิวได้เลย' :
+                        isCashWait ? '💵 รอรับเงินสด (ยืนยันแล้วจะเริ่มทำ)' :
                         o.status === 'cooking' ? '🔥 กำลังปรุงอาหารให้คุณ...' : '🎉 รับอาหารเรียบร้อยแล้ว'}
                     </div>
                   </div>
@@ -835,8 +933,8 @@
       renderAll();
     }
 
-    function changeTableNo(val) {
-      state.tableNo = val;
+    function changeCustomerName(val) {
+      state.customerName = val;
       saveState();
     }
 
@@ -871,23 +969,28 @@
         </button>
       `).join('');
 
-      document.getElementById('addonChoices').innerHTML = ADDON_OPTIONS.map(ad => {
-        const active = modalAddons.includes(ad.label);
-        return `
-          <button type="button" onclick="toggleAddon('${ad.label}')"
-            class="w-full flex items-center justify-between py-2 px-3 rounded-xl text-xs border transition ${active ? 'border-amber-600 bg-amber-50 text-amber-900 font-semibold' : 'border-stone-200 bg-white text-stone-700'}">
-            <span>${active ? '☑ ' : '☐ '}${ad.label}</span>
-            <span class="font-bold text-amber-700">+${formatBath(ad.price)}</span>
-          </button>
-        `;
-      }).join('');
+      const addonBox = document.getElementById('addonChoices');
+      if (!state.addons.length) {
+        addonBox.innerHTML = `<div class="text-xs text-stone-400 bg-stone-50 rounded-xl p-2.5 border border-stone-100">ยังไม่มีตัวเลือกของเสริม</div>`;
+      } else {
+        addonBox.innerHTML = state.addons.map(ad => {
+          const active = modalAddons.includes(ad.label);
+          return `
+            <button type="button" onclick="toggleAddon('${escapeAttr(ad.label)}')"
+              class="w-full flex items-center justify-between py-2 px-3 rounded-xl text-xs border transition ${active ? 'border-amber-600 bg-amber-50 text-amber-900 font-semibold' : 'border-stone-200 bg-white text-stone-700'}">
+              <span>${active ? '☑ ' : '☐ '}${ad.label}</span>
+              <span class="font-bold text-amber-700">+${formatBath(ad.price)}</span>
+            </button>
+          `;
+        }).join('');
+      }
 
       document.getElementById('modalQty').textContent = modalQty;
       const addonSum = modalAddons.reduce((acc, lbl) => {
-        const found = ADDON_OPTIONS.find(a => a.label === lbl);
-        return acc + (found ? found.price : 0);
+        const found = state.addons.find(a => a.label === lbl);
+        return acc + (found ? Number(found.price || 0) : 0);
       }, 0);
-      const unitPrice = (modalItem ? modalItem.price : 0) + addonSum;
+      const unitPrice = (modalItem ? Number(modalItem.price || 0) : 0) + addonSum;
       document.getElementById('modalCalcPrice').textContent = formatBath(unitPrice * modalQty);
     }
 
@@ -913,10 +1016,10 @@
     function confirmAddItem() {
       if (!modalItem) return;
       const addonSum = modalAddons.reduce((acc, lbl) => {
-        const found = ADDON_OPTIONS.find(a => a.label === lbl);
-        return acc + (found ? found.price : 0);
+        const found = state.addons.find(a => a.label === lbl);
+        return acc + (found ? Number(found.price || 0) : 0);
       }, 0);
-      const unitPrice = modalItem.price + addonSum;
+      const unitPrice = Number(modalItem.price || 0) + addonSum;
       const note = document.getElementById('optNote').value.trim();
 
       state.cart.push({
@@ -947,14 +1050,63 @@
       uploadedSlipName = '';
       document.getElementById('slipFileInput').value = '';
       document.getElementById('slipPreviewBox').classList.add('hidden');
-      document.getElementById('checkoutTableLabel').textContent = state.tableNo;
+
+      const nameInput = document.getElementById('checkoutCustomerName');
+      nameInput.value = state.customerName || '';
+      updateDuplicateNameAlert(nameInput.value);
 
       renderCheckoutDetails();
       document.getElementById('checkoutModal').classList.remove('hidden');
+      setTimeout(() => nameInput.focus(), 80);
     }
 
     function closeCheckoutModal() {
       document.getElementById('checkoutModal').classList.add('hidden');
+    }
+
+    function onCheckoutNameInput(val) {
+      state.customerName = val;
+      saveState();
+      updateDuplicateNameAlert(val);
+    }
+
+    function updateDuplicateNameAlert(rawName) {
+      const alertBox = document.getElementById('duplicateNameAlert');
+      const clean = String(rawName || '').trim();
+      if (!clean) {
+        alertBox.classList.add('hidden');
+        alertBox.innerHTML = '';
+        return;
+      }
+      const dupes = findActiveDuplicateNameOrders(clean);
+      if (!dupes.length) {
+        alertBox.classList.add('hidden');
+        alertBox.innerHTML = '';
+        return;
+      }
+      const suggested = suggestUniqueCustomerName(clean);
+      const queuesText = dupes.map(d => `คิว #${d.queueNo}`).join(', ');
+      alertBox.classList.remove('hidden');
+      alertBox.innerHTML = `
+        <div>⚠️ มีชื่อ "<b>${escapeHtml(clean)}</b>" ที่กำลังรอรับอาหารอยู่แล้ว (${queuesText})</div>
+        <div class="mt-1 flex items-center justify-between gap-2">
+          <span class="text-[10px] text-rose-800">แนะนำให้ใช้ชื่ออื่นเพื่อไม่ให้สับสนตอนเรียกคิว:</span>
+          <button type="button" onclick="applySuggestedCustomerName('${escapeAttr(suggested)}')"
+            class="px-2 py-0.5 rounded-lg bg-rose-700 text-white text-[10px] font-bold shrink-0">
+            ใช้ "${escapeHtml(suggested)}"
+          </button>
+        </div>
+      `;
+    }
+
+    function applySuggestedCustomerName(suggested) {
+      state.customerName = suggested;
+      saveState();
+      const input = document.getElementById('checkoutCustomerName');
+      if (input) input.value = suggested;
+      const quickInput = document.getElementById('quickCustomerName');
+      if (quickInput) quickInput.value = suggested;
+      updateDuplicateNameAlert(suggested);
     }
 
     function selectPayMethod(method) {
@@ -1040,6 +1192,28 @@
 
     function submitOrder() {
       if (!state.cart.length) return;
+      const nameInput = document.getElementById('checkoutCustomerName');
+      const customerName = String((nameInput ? nameInput.value : state.customerName) || '').trim();
+
+      if (!customerName) {
+        showToast('กรุณากรอกชื่อของคุณสำหรับเรียกมารับอาหารก่อนครับ');
+        if (nameInput) nameInput.focus();
+        return;
+      }
+
+      const dupes = findActiveDuplicateNameOrders(customerName);
+      if (dupes.length > 0) {
+        const suggested = suggestUniqueCustomerName(customerName);
+        const proceed = window.confirm(
+          `มีชื่อ "${customerName}" ที่ยังอยู่ในคิว (${dupes.map(d => '#' + d.queueNo).join(', ')})\n\nแนะนำเปลี่ยนเป็น "${suggested}" เพื่อไม่ให้เรียกชื่อซ้ำ\nกด "ตกลง" เพื่อใช้ชื่อ "${customerName}" ต่อ หรือกด "ยกเลิก" เพื่อเปลี่ยนชื่อครับ`
+        );
+        if (!proceed) {
+          if (nameInput) nameInput.focus();
+          return;
+        }
+      }
+
+      state.customerName = customerName;
       const total = getCartTotal();
       const queueNo = formatQueueCode(state.queueCounter++);
       const isQr = checkoutPayMethod === 'qr';
@@ -1052,7 +1226,7 @@
       const newOrder = {
         id: orderId,
         queueNo,
-        tableNo: state.tableNo,
+        customerName,
         items: state.cart.map(c => ({
           name: c.name,
           qty: c.qty,
@@ -1080,9 +1254,9 @@
       renderAll();
 
       if (isQr) {
-        showToast(`✅ ชำระ QR แล้ว! คิว #${queueNo} กำลังทำอาหาร`);
+        showToast(`✅ ชำระ QR แล้ว! คิว #${queueNo} (คุณ ${customerName}) กำลังทำ`);
       } else {
-        showToast(`💵 ออกคิว #${queueNo} แล้ว กรุณาชำระเงินสดกับพนักงานก่อนเริ่มทำ`);
+        showToast(`💵 ออกคิว #${queueNo} (คุณ ${customerName}) แล้ว กรุณาจ่ายเงินสดก่อนเริ่มทำ`);
       }
     }
 
@@ -1098,7 +1272,7 @@
         { id: 'cooking', label: '🔥 กำลังทำ', count: cookingOrders.length },
         { id: 'ready', label: '🔔 พร้อมรับ', count: readyOrders.length },
         { id: 'picked_up', label: 'รับแล้ว', count: doneOrders.length },
-        { id: 'menu_mgmt', label: '🍽️ เมนู', count: null }
+        { id: 'menu_mgmt', label: '🍽️ เมนู/เสริม', count: null }
       ];
 
       let listToShow = [];
@@ -1129,26 +1303,7 @@
           </div>
         </div>
 
-        ${state.staffTab === 'menu_mgmt' ? `
-          <div class="p-3.5 space-y-2.5">
-            <p class="text-xs text-stone-500">กดสวิตช์เพื่อเปิด/ปิดเมนูที่วัตถุดิบหมด หน้าจอลูกค้าจะอัปเดตทันที</p>
-            ${state.menu.map(m => `
-              <div class="bg-white rounded-2xl p-3 border border-stone-200 flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2.5 min-w-0">
-                  <span class="text-2xl">${m.emoji || '🍽️'}</span>
-                  <div class="min-w-0">
-                    <div class="font-bold text-xs text-stone-900 truncate">${m.name}</div>
-                    <div class="text-[11px] text-stone-500">${formatBath(m.price)} • ${m.category}</div>
-                  </div>
-                </div>
-                <button onclick="toggleMenuAvailability('${m.id}')"
-                  class="px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 ${m.available ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'}">
-                  ${m.available ? 'พร้อมขาย' : 'ของหมด'}
-                </button>
-              </div>
-            `).join('')}
-          </div>
-        ` : `
+        ${state.staffTab === 'menu_mgmt' ? renderMenuAndAddonManager() : `
           <div class="p-3.5 space-y-3">
             ${!listToShow.length ? `
               <div class="bg-white rounded-2xl p-8 text-center border border-stone-200/70 text-xs text-stone-500">
@@ -1158,9 +1313,9 @@
               <div class="bg-white rounded-2xl p-3.5 border border-stone-200 shadow-2xs space-y-2.5">
                 <div class="flex items-start justify-between gap-2">
                   <div>
-                    <div class="flex items-center gap-2">
+                    <div class="flex items-center gap-2 flex-wrap">
                       <span class="text-base font-extrabold text-stone-900">#${o.queueNo}</span>
-                      <span class="text-xs font-semibold text-stone-600 bg-stone-100 px-2 py-0.5 rounded-full">${o.tableNo}</span>
+                      <span class="text-xs font-bold text-amber-950 bg-amber-100 px-2 py-0.5 rounded-full">คุณ ${o.customerName}</span>
                       <span class="text-[11px] text-stone-400">${o.createdAt}</span>
                     </div>
                     <div class="text-[11px] mt-1 font-semibold ${o.payMethod === 'qr' ? 'text-sky-700' : 'text-amber-700'}">
@@ -1199,14 +1354,14 @@
                   ${o.status === 'cooking' ? `
                     <button onclick="updateOrderStatus('${o.id}', 'ready')"
                       class="flex-1 py-2.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white font-bold text-xs shadow-xs">
-                      🔔 ทำเสร็จแล้ว! แจ้งลูกค้ามารับ
+                      🔔 เสร็จแล้ว! เรียกคุณ ${escapeHtml(o.customerName)} มารับ
                     </button>
                   ` : ''}
 
                   ${o.status === 'ready' ? `
                     <button onclick="updateOrderStatus('${o.id}', 'picked_up')"
                       class="flex-1 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs shadow-xs">
-                      ✓ ลูกค้ามารับแล้ว (ปิดคิว)
+                      ✓ ลูกค้ามารับอาหารแล้ว (ปิดคิว)
                     </button>
                   ` : ''}
                 </div>
@@ -1215,6 +1370,195 @@
           </div>
         `}
       `;
+    }
+
+    function renderMenuAndAddonManager() {
+      return `
+        <div class="p-3.5 space-y-4">
+          <!-- Menu Management Section -->
+          <div class="bg-white rounded-2xl p-3.5 border border-stone-200 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <h3 class="font-bold text-sm text-stone-900">จัดการเมนูและราคา (${state.menu.length})</h3>
+                <p class="text-[11px] text-stone-500">เพิ่ม แก้ไขราคา เปิด/ปิดขาย หรือลบเมนูได้ทันที</p>
+              </div>
+              <button onclick="openAddMenuModal()"
+                class="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shrink-0">
+                + เพิ่มเมนู
+              </button>
+            </div>
+
+            <div class="space-y-2">
+              ${state.menu.map(m => `
+                <div class="rounded-2xl p-3 border border-stone-200 bg-stone-50/60 flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="text-2xl shrink-0">${m.emoji || '🍽️'}</span>
+                    <div class="min-w-0">
+                      <div class="font-bold text-xs text-stone-900 truncate">${m.name}</div>
+                      <div class="text-[11px] font-semibold text-amber-700">${formatBath(m.price)} <span class="text-stone-400 font-normal">• ${m.category}</span></div>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <button onclick="toggleMenuAvailability('${m.id}')"
+                      class="px-2 py-1 rounded-lg text-[10px] font-bold ${m.available ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
+                      ${m.available ? 'พร้อมขาย' : 'ของหมด'}
+                    </button>
+                    <button onclick="openEditMenuModal('${m.id}')"
+                      class="px-2 py-1 rounded-lg text-[10px] font-bold bg-sky-100 text-sky-800">
+                      แก้ไข
+                    </button>
+                    <button onclick="deleteMenuItem('${m.id}')"
+                      class="px-2 py-1 rounded-lg text-[10px] font-bold bg-rose-100 text-rose-700">
+                      ลบ
+                    </button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <!-- Add-ons (ของเสริม) Management Section -->
+          <div class="bg-white rounded-2xl p-3.5 border border-stone-200 space-y-3">
+            <div>
+              <h3 class="font-bold text-sm text-stone-900">จัดการของเสริม / ท็อปปิ้ง (${state.addons.length})</h3>
+              <p class="text-[11px] text-stone-500">เพิ่มหรือลบรายการของเสริมที่ลูกค้าเลือกตอนสั่งอาหารได้</p>
+            </div>
+
+            <div class="grid grid-cols-5 gap-2">
+              <input id="newAddonLabel" type="text" placeholder="ชื่อของเสริม เช่น เพิ่มหมูกรอบ"
+                class="col-span-3 px-2.5 py-2 text-xs rounded-xl border border-stone-300" />
+              <input id="newAddonPrice" type="number" min="0" step="1" placeholder="ราคา ฿"
+                class="col-span-1 px-2 py-2 text-xs rounded-xl border border-stone-300" />
+              <button onclick="addAddonItem()"
+                class="col-span-1 py-2 rounded-xl bg-stone-900 text-white text-xs font-bold">
+                เพิ่ม
+              </button>
+            </div>
+
+            <div class="space-y-1.5">
+              ${!state.addons.length ? `
+                <div class="text-xs text-stone-400 text-center py-2">ยังไม่มีของเสริม</div>
+              ` : state.addons.map(ad => `
+                <div class="flex items-center justify-between gap-2 bg-stone-50 border border-stone-200/80 rounded-xl px-3 py-2 text-xs">
+                  <span class="font-semibold text-stone-800">${ad.label}</span>
+                  <div class="flex items-center gap-2">
+                    <span class="font-bold text-amber-700">+${formatBath(ad.price)}</span>
+                    <button onclick="deleteAddonItem('${ad.id}')" class="text-[11px] font-bold text-rose-600 bg-rose-50 px-2 py-0.5 rounded-lg">ลบ</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function openAddMenuModal() {
+      document.getElementById('editMenuModalTitle').textContent = 'เพิ่มเมนูใหม่';
+      document.getElementById('editMenuId').value = '';
+      document.getElementById('editMenuEmoji').value = '🍛';
+      document.getElementById('editMenuName').value = '';
+      document.getElementById('editMenuPrice').value = '';
+      document.getElementById('editMenuCategory').value = state.selectedCategory !== 'ทั้งหมด' ? state.selectedCategory : 'จานหลัก';
+      document.getElementById('editMenuDesc').value = '';
+      document.getElementById('editMenuModal').classList.remove('hidden');
+    }
+
+    function openEditMenuModal(menuId) {
+      const m = state.menu.find(item => item.id === menuId);
+      if (!m) return;
+      document.getElementById('editMenuModalTitle').textContent = 'แก้ไขเมนูและราคา';
+      document.getElementById('editMenuId').value = m.id;
+      document.getElementById('editMenuEmoji').value = m.emoji || '🍽️';
+      document.getElementById('editMenuName').value = m.name;
+      document.getElementById('editMenuPrice').value = m.price;
+      document.getElementById('editMenuCategory').value = m.category || 'จานหลัก';
+      document.getElementById('editMenuDesc').value = m.desc || '';
+      document.getElementById('editMenuModal').classList.remove('hidden');
+    }
+
+    function closeEditMenuModal() {
+      document.getElementById('editMenuModal').classList.add('hidden');
+    }
+
+    function saveMenuModal() {
+      const id = document.getElementById('editMenuId').value.trim();
+      const emoji = document.getElementById('editMenuEmoji').value.trim() || '🍽️';
+      const name = document.getElementById('editMenuName').value.trim();
+      const price = Number(document.getElementById('editMenuPrice').value);
+      const category = document.getElementById('editMenuCategory').value.trim() || 'จานหลัก';
+      const desc = document.getElementById('editMenuDesc').value.trim();
+
+      if (!name) {
+        showToast('กรุณากรอกชื่อเมนูครับ');
+        return;
+      }
+      if (Number.isNaN(price) || price < 0) {
+        showToast('กรุณากรอกราคาให้ถูกต้องครับ');
+        return;
+      }
+
+      if (id) {
+        state.menu = state.menu.map(m => m.id === id ? { ...m, emoji, name, price, category, desc } : m);
+        showToast(`แก้ไขเมนู "${name}" แล้วครับ`);
+      } else {
+        state.menu.push({
+          id: 'm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+          emoji,
+          name,
+          price,
+          category,
+          desc,
+          available: true
+        });
+        showToast(`เพิ่มเมนู "${name}" แล้วครับ`);
+      }
+
+      saveState();
+      closeEditMenuModal();
+      renderAll();
+    }
+
+    function deleteMenuItem(menuId) {
+      const target = state.menu.find(m => m.id === menuId);
+      if (!target) return;
+      if (!window.confirm(`ต้องการลบเมนู "${target.name}" ใช่หรือไม่?`)) return;
+      state.menu = state.menu.filter(m => m.id !== menuId);
+      saveState();
+      showToast(`ลบเมนู "${target.name}" แล้วครับ`);
+      renderAll();
+    }
+
+    function addAddonItem() {
+      const labelEl = document.getElementById('newAddonLabel');
+      const priceEl = document.getElementById('newAddonPrice');
+      const label = String((labelEl ? labelEl.value : '') || '').trim();
+      const price = Number(priceEl ? priceEl.value : 0);
+
+      if (!label) {
+        showToast('กรุณากรอกชื่อของเสริมก่อนครับ');
+        return;
+      }
+      if (Number.isNaN(price) || price < 0) {
+        showToast('กรุณากรอกราคาของเสริมให้ถูกต้องครับ');
+        return;
+      }
+
+      state.addons.push({
+        id: 'a_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+        label,
+        price
+      });
+      saveState();
+      showToast(`เพิ่มของเสริม "${label}" แล้วครับ`);
+      renderAll();
+    }
+
+    function deleteAddonItem(addonId) {
+      state.addons = state.addons.filter(a => a.id !== addonId);
+      saveState();
+      showToast('ลบของเสริมแล้วครับ');
+      renderAll();
     }
 
     function setStaffTab(tab) {
@@ -1245,7 +1589,7 @@
       renderAll();
 
       if (nextStatus === 'ready') {
-        showToast(`🔔 แจ้งคิว #${target.queueNo} เสร็จแล้ว! มารับได้เลย`);
+        showToast(`🔔 เสร็จแล้ว! เรียกคิว #${target.queueNo} (คุณ ${target.customerName}) มารับได้เลย`);
       }
     }
 
@@ -1308,7 +1652,7 @@
                     class="w-full px-2.5 py-1.5 text-xs rounded-xl border border-stone-300" />
                 </div>
                 <div>
-                  <label class="block text-[10px] font-bold text-stone-600 mb-1">Entry โต๊ะ/จุดรับ</label>
+                  <label class="block text-[10px] font-bold text-stone-600 mb-1">Entry ชื่อลูกค้า</label>
                   <input id="cfgEntryTable" type="text" value="${escapeAttr(c.entryTable)}" placeholder="entry.222222"
                     class="w-full px-2.5 py-1.5 text-xs rounded-xl border border-stone-300" />
                 </div>
@@ -1374,6 +1718,14 @@
 
     function escapeAttr(val) {
       return String(val || '').replace(/"/g, '&quot;');
+    }
+
+    function escapeHtml(val) {
+      return String(val || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
     }
 
     function saveSheetSettings() {
