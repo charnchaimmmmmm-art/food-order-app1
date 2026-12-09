@@ -327,6 +327,7 @@
 
     const STORAGE_KEY = 'thai_food_queue_frontend_v2';
     const OUTBOX_KEY = 'thai_food_pending_outbox_v2';
+    const MENU_OPT_OVERRIDES_KEY = 'thai_food_menu_opt_overrides_v1';
     const STAFF_UNLOCK_KEY = 'thai_food_staff_unlocked_v3';
     const STAFF_PIN_SESSION_KEY = 'thai_food_staff_pin_v3';
     const DEFAULT_LOCAL_PIN = '1234';
@@ -346,6 +347,7 @@
     let isFlushingOutbox = false;
     let isComposingText = false;
 
+    let menuOptionOverrides = loadMenuOptionOverrides();
     let state = loadState();
     let pendingOutbox = loadOutbox();
 
@@ -357,6 +359,33 @@
       if (str === 'false' || str === '0' || str === 'no' || str === 'off') return false;
       if (str === 'true' || str === '1' || str === 'yes' || str === 'on') return true;
       return fallback;
+    }
+
+    function loadMenuOptionOverrides() {
+      try {
+        const raw = localStorage.getItem(MENU_OPT_OVERRIDES_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return parsed && typeof parsed === 'object' ? parsed : {};
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function saveMenuOptionOverrides() {
+      try {
+        localStorage.setItem(MENU_OPT_OVERRIDES_KEY, JSON.stringify(menuOptionOverrides));
+      } catch (e) {}
+    }
+
+    function setMenuOptionOverride(menuId, patch) {
+      if (!menuId) return;
+      const prev = menuOptionOverrides[menuId] || {};
+      menuOptionOverrides[menuId] = {
+        ...prev,
+        ...patch,
+        updatedAt: Date.now()
+      };
+      saveMenuOptionOverrides();
     }
 
     document.addEventListener('compositionstart', () => { isComposingText = true; });
@@ -407,6 +436,8 @@
     function canItemUseSpicy(item) {
       const { enabled } = getSpicySettings();
       if (!enabled || !item) return false;
+      const ov = menuOptionOverrides[item.id];
+      if (ov && ov.useSpicy !== undefined) return parseBool(ov.useSpicy, true);
       return parseBool(item.useSpicy, true);
     }
 
@@ -437,6 +468,8 @@
 
     function canItemUseAddons(item) {
       if (!item) return false;
+      const ov = menuOptionOverrides[item.id];
+      if (ov && ov.useAddons !== undefined) return parseBool(ov.useAddons, true);
       return parseBool(item.useAddons, true);
     }
 
@@ -457,11 +490,19 @@
         : (typeof m?.customAddonsText === 'string' && m.customAddonsText.trim()
             ? parseAddonSpecString(m.customAddonsText)
             : []);
+      const ov = menuOptionOverrides[m?.id];
+      const useSpicy = (ov && ov.useSpicy !== undefined)
+        ? parseBool(ov.useSpicy, true)
+        : parseBool(m?.useSpicy, true);
+      const useAddons = (ov && ov.useAddons !== undefined)
+        ? parseBool(ov.useAddons, true)
+        : parseBool(m?.useAddons, true);
+
       return {
         ...m,
         bestSeller: parseBool(m?.bestSeller, false),
-        useSpicy: parseBool(m?.useSpicy, true),
-        useAddons: parseBool(m?.useAddons, true),
+        useSpicy,
+        useAddons,
         customAddons,
         available: parseBool(m?.available, true)
       };
@@ -526,7 +567,23 @@
         };
       }
       if (Array.isArray(remoteData.menu)) {
-        state.menu = remoteData.menu.map(normalizeMenuItem);
+        state.menu = remoteData.menu.map(m => {
+          const normalized = normalizeMenuItem(m);
+          const ov = menuOptionOverrides[m?.id];
+          if (ov) {
+            if (ov.useSpicy !== undefined && m?.useSpicy !== undefined && parseBool(m.useSpicy, true) === parseBool(ov.useSpicy, true)) {
+              delete ov.useSpicy;
+            }
+            if (ov.useAddons !== undefined && m?.useAddons !== undefined && parseBool(m.useAddons, true) === parseBool(ov.useAddons, true)) {
+              delete ov.useAddons;
+            }
+            if (ov.useSpicy === undefined && ov.useAddons === undefined) {
+              delete menuOptionOverrides[m.id];
+            }
+            saveMenuOptionOverrides();
+          }
+          return normalized;
+        });
       }
       if (Array.isArray(remoteData.categories)) {
         state.categories = normalizeCategories(remoteData.categories, state.menu);
@@ -1600,8 +1657,9 @@
     }
 
     function openOptionModal(menuId) {
-      const item = state.menu.find(m => m.id === menuId);
-      if (!item || !item.available) return;
+      const rawItem = state.menu.find(m => m.id === menuId);
+      if (!rawItem || !rawItem.available) return;
+      const item = normalizeMenuItem(rawItem);
       modalItem = item;
       modalQty = 1;
 
@@ -2239,9 +2297,10 @@
             </div>
 
             <div class="space-y-2">
-              ${state.menu.map(m => {
-                const itemSpicy = parseBool(m.useSpicy, true);
-                const itemAddonsEnabled = parseBool(m.useAddons, true);
+              ${state.menu.map(rawM => {
+                const m = normalizeMenuItem(rawM);
+                const itemSpicy = canItemUseSpicy(m);
+                const itemAddonsEnabled = canItemUseAddons(m);
                 const hasCustomAddons = Array.isArray(m.customAddons) && m.customAddons.length > 0;
                 return `
                 <div class="rounded-2xl p-3 border border-stone-200 bg-stone-50/60 space-y-2">
@@ -2329,10 +2388,11 @@
     async function toggleItemSpicy(menuId) {
       const idx = state.menu.findIndex(m => m.id === menuId);
       if (idx === -1) return;
-      const target = normalizeMenuItem(state.menu[idx]);
-      const nextSpicy = !parseBool(target.useSpicy, true);
-      const updatedItem = { ...target, useSpicy: nextSpicy };
+      const current = normalizeMenuItem(state.menu[idx]);
+      const nextSpicy = !canItemUseSpicy(current);
 
+      setMenuOptionOverride(menuId, { useSpicy: nextSpicy });
+      const updatedItem = { ...current, useSpicy: nextSpicy };
       state.menu[idx] = updatedItem;
       saveState();
       renderAll();
@@ -2344,27 +2404,20 @@
       }, { silentToast: true });
 
       if (res && res.ok) {
-        if (res.data && Array.isArray(res.data.menu)) {
-          const serverItem = res.data.menu.find(m => m.id === menuId);
-          if (serverItem && parseBool(serverItem.useSpicy, true) !== nextSpicy) {
-            state.menu = state.menu.map(m => m.id === menuId ? { ...m, useSpicy: nextSpicy } : m);
-            saveState();
-            renderAll();
-          }
-        }
-        showToast(nextSpicy ? `เปิดเลือกระดับความเผ็ดให้ "${target.name}" แล้วครับ` : `ปิดเลือกระดับความเผ็ดของ "${target.name}" แล้วครับ`);
+        showToast(nextSpicy ? `เปิดเลือกระดับความเผ็ดให้ "${current.name}" แล้วครับ` : `ปิดเลือกระดับความเผ็ดของ "${current.name}" แล้วครับ`);
       } else {
-        showToast(nextSpicy ? `เปิดเผ็ด "${target.name}" ในเครื่องแล้ว (รอซิงก์ระบบกลาง)` : `ปิดเผ็ด "${target.name}" ในเครื่องแล้ว (รอซิงก์ระบบกลาง)`);
+        showToast(nextSpicy ? `เปิดเผ็ด "${current.name}" ในเครื่องแล้ว (รอซิงก์ระบบกลาง)` : `ปิดเผ็ด "${current.name}" ในเครื่องแล้ว (รอซิงก์ระบบกลาง)`);
       }
     }
 
     async function toggleItemAddons(menuId) {
       const idx = state.menu.findIndex(m => m.id === menuId);
       if (idx === -1) return;
-      const target = normalizeMenuItem(state.menu[idx]);
-      const nextAddons = !parseBool(target.useAddons, true);
-      const updatedItem = { ...target, useAddons: nextAddons };
+      const current = normalizeMenuItem(state.menu[idx]);
+      const nextAddons = !canItemUseAddons(current);
 
+      setMenuOptionOverride(menuId, { useAddons: nextAddons });
+      const updatedItem = { ...current, useAddons: nextAddons };
       state.menu[idx] = updatedItem;
       saveState();
       renderAll();
@@ -2376,17 +2429,9 @@
       }, { silentToast: true });
 
       if (res && res.ok) {
-        if (res.data && Array.isArray(res.data.menu)) {
-          const serverItem = res.data.menu.find(m => m.id === menuId);
-          if (serverItem && parseBool(serverItem.useAddons, true) !== nextAddons) {
-            state.menu = state.menu.map(m => m.id === menuId ? { ...m, useAddons: nextAddons } : m);
-            saveState();
-            renderAll();
-          }
-        }
-        showToast(nextAddons ? `เปิดของเสริมให้ "${target.name}" แล้วครับ` : `ปิดของเสริมของ "${target.name}" แล้วครับ`);
+        showToast(nextAddons ? `เปิดของเสริมให้ "${current.name}" แล้วครับ` : `ปิดของเสริมของ "${current.name}" แล้วครับ`);
       } else {
-        showToast(nextAddons ? `เปิดเสริม "${target.name}" ในเครื่องแล้ว (รอซิงก์ระบบกลาง)` : `ปิดเสริม "${target.name}" ในเครื่องแล้ว (รอซิงก์ระบบกลาง)`);
+        showToast(nextAddons ? `เปิดเสริม "${current.name}" ในเครื่องแล้ว (รอซิงก์ระบบกลาง)` : `ปิดเสริม "${current.name}" ในเครื่องแล้ว (รอซิงก์ระบบกลาง)`);
       }
     }
 
@@ -2532,8 +2577,9 @@
     }
 
     function openEditMenuModal(menuId) {
-      const m = state.menu.find(item => item.id === menuId);
-      if (!m) return;
+      const raw = state.menu.find(item => item.id === menuId);
+      if (!raw) return;
+      const m = normalizeMenuItem(raw);
       document.getElementById('editMenuModalTitle').textContent = 'แก้ไขเมนู รูปภาพ และราคา';
       document.getElementById('editMenuId').value = m.id;
       document.getElementById('editMenuEmoji').value = m.emoji || '🍽️';
@@ -2541,8 +2587,8 @@
       document.getElementById('editMenuPrice').value = m.price;
       populateCategorySelect(m.category || state.categories[0] || 'จานหลัก');
       document.getElementById('editMenuBestSeller').checked = parseBool(m.bestSeller, false);
-      document.getElementById('editMenuUseSpicy').checked = parseBool(m.useSpicy, true);
-      document.getElementById('editMenuUseAddons').checked = parseBool(m.useAddons, true);
+      document.getElementById('editMenuUseSpicy').checked = canItemUseSpicy(m);
+      document.getElementById('editMenuUseAddons').checked = canItemUseAddons(m);
       document.getElementById('editMenuCustomAddons').value = formatAddonSpecString(m.customAddons);
       document.getElementById('editMenuImageUrl').value = m.imageUrl || '';
       document.getElementById('editMenuImageFile').value = '';
@@ -2586,9 +2632,12 @@
         });
       }
 
+      const menuId = id || ('m_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5));
+      setMenuOptionOverride(menuId, { useSpicy, useAddons });
+
       const existing = id ? state.menu.find(m => m.id === id) : null;
       const menuObj = {
-        id: id || ('m_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5)),
+        id: menuId,
         emoji,
         name,
         price,
@@ -2613,6 +2662,8 @@
       const target = state.menu.find(m => m.id === menuId);
       if (!target) return;
       if (!window.confirm(`ต้องการลบเมนู "${target.name}" ใช่หรือไม่?`)) return;
+      delete menuOptionOverrides[menuId];
+      saveMenuOptionOverrides();
       const res = await sendCommandToServer({ action: 'deleteMenu', pin: getSessionStaffPin(), menuId });
       if (res && res.ok) {
         showToast(`ลบเมนู "${target.name}" แล้วครับ`);
@@ -2668,7 +2719,7 @@
       await sendCommandToServer({
         action: 'saveMenu',
         pin: getSessionStaffPin(),
-        item: { ...target, available: !parseBool(target.available, true) }
+        item: { ...normalizeMenuItem(target), available: !parseBool(target.available, true) }
       });
     }
 
