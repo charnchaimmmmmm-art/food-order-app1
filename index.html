@@ -304,6 +304,7 @@
     const SHOP_BANNER_URL = '';
 
     const STORAGE_KEY = 'thai_food_queue_frontend_v1';
+    const OUTBOX_KEY = 'thai_food_pending_outbox_v1';
     const STAFF_UNLOCK_KEY = 'thai_food_staff_unlocked_v3';
     const STAFF_PIN_SESSION_KEY = 'thai_food_staff_pin_v3';
     const DEFAULT_LOCAL_PIN = '1234';
@@ -318,8 +319,10 @@
     let pollSeq = 0;
     let mutationSeq = 0;
     let activeMutations = 0;
+    let isFlushingOutbox = false;
 
     let state = loadState();
+    let pendingOutbox = loadOutbox();
 
     function getApiUrl() {
       const params = new URLSearchParams(window.location.search);
@@ -332,9 +335,30 @@
       return sessionStorage.getItem(STAFF_PIN_SESSION_KEY) || DEFAULT_LOCAL_PIN;
     }
 
+    function loadOutbox() {
+      try {
+        const raw = localStorage.getItem(OUTBOX_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function saveOutbox() {
+      try {
+        localStorage.setItem(OUTBOX_KEY, JSON.stringify(pendingOutbox));
+      } catch (e) {}
+    }
+
     function updateSyncIndicator(status) {
       const dot = document.getElementById('syncDot');
       if (!dot) return;
+      if (pendingOutbox.length > 0) {
+        dot.className = 'w-2 h-2 rounded-full bg-amber-500 animate-pulse shrink-0';
+        dot.title = `มีบิลรอส่งเข้าระบบกลาง ${pendingOutbox.length} รายการ`;
+        return;
+      }
       if (status === 'connected') {
         dot.className = 'w-2 h-2 rounded-full bg-emerald-500 shrink-0';
         dot.title = 'เชื่อมต่อระบบกลางแล้ว';
@@ -370,13 +394,47 @@
         state.addons = remoteData.addons;
       }
       if (Array.isArray(remoteData.orders)) {
-        state.orders = remoteData.orders;
+        const localTempOrders = state.orders.filter(o => o.isLocalPending);
+        state.orders = [...localTempOrders, ...remoteData.orders];
       }
       saveState();
       renderAll();
     }
 
+    async function flushPendingOutbox() {
+      if (isFlushingOutbox || !pendingOutbox.length || !getApiUrl()) return;
+      isFlushingOutbox = true;
+      try {
+        const remaining = [];
+        for (const job of pendingOutbox) {
+          const res = await sendCommandToServer(
+            { action: 'createOrder', order: job.orderPayload },
+            { silentToast: true }
+          );
+          if (res && res.ok && res.order) {
+            state.orders = state.orders.filter(o => o.id !== job.tempId);
+            if (!state.orders.some(o => o.id === res.order.id)) {
+              state.orders.unshift(res.order);
+            }
+            state.myOrderIds = state.myOrderIds.map(id => id === job.tempId ? res.order.id : id);
+            saveState();
+            renderAll();
+          } else {
+            remaining.push(job);
+          }
+        }
+        pendingOutbox = remaining;
+        saveOutbox();
+      } finally {
+        isFlushingOutbox = false;
+      }
+    }
+
     async function syncFromCloud(silent = true) {
+      if (pendingOutbox.length > 0 && !isFlushingOutbox) {
+        await flushPendingOutbox();
+      }
+
       const apiUrl = getApiUrl();
       if (!apiUrl) {
         updateSyncIndicator('offline');
@@ -408,10 +466,10 @@
       }
     }
 
-    async function sendCommandToServer(payload) {
+    async function sendCommandToServer(payload, opts = {}) {
       const apiUrl = getApiUrl();
       if (!apiUrl) {
-        showToast('กรุณาตั้งค่าลิงก์เชื่อมต่อระบบกลางก่อนครับ');
+        if (!opts.silentToast) showToast('กรุณาตั้งค่าลิงก์เชื่อมต่อระบบกลางก่อนครับ');
         return { ok: false, offline: true };
       }
 
@@ -434,12 +492,12 @@
           return json;
         } else {
           updateSyncIndicator('error');
-          showToast(json?.error || 'ระบบหลังบ้านปฏิเสธคำสั่ง');
+          if (!opts.silentToast) showToast(json?.error || 'ระบบหลังบ้านปฏิเสธคำสั่ง');
           return { ok: false, error: json?.error };
         }
       } catch (err) {
         updateSyncIndicator('error');
-        showToast('ส่งคำสั่งไประบบกลางไม่สำเร็จ กรุณาลองใหม่อีกครั้ง');
+        if (!opts.silentToast) showToast('ส่งคำสั่งไประบบกลางไม่สำเร็จ บันทึกไว้รอส่งอัตโนมัติครับ');
         return { ok: false, error: err.message };
       } finally {
         activeMutations = Math.max(0, activeMutations - 1);
@@ -449,6 +507,7 @@
     function startAutoSyncLoop() {
       clearInterval(syncTimer);
       syncTimer = setInterval(() => {
+        if (document.hidden) return;
         const activeTag = document.activeElement?.tagName;
         const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
         const modalOpen =
@@ -458,8 +517,18 @@
         if (!isTyping && !modalOpen && activeMutations === 0) {
           syncFromCloud(true);
         }
-      }, 6000);
+      }, 10000);
     }
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && activeMutations === 0) {
+        syncFromCloud(true);
+      }
+    });
+
+    window.addEventListener('online', () => {
+      flushPendingOutbox();
+    });
 
     function addSyncLog(mode, summary) {
       state.syncLogs.unshift({
@@ -881,6 +950,7 @@
     }
 
     function getStatusThai(order) {
+      if (order.isLocalPending) return 'บันทึกแล้ว • กำลังส่งคิว';
       if (order.status === 'pending_cash') return 'รอรับเงินสด';
       if (order.status === 'cooking') return 'กำลังทำ';
       if (order.status === 'ready') return 'เสร็จแล้ว! มารับได้เลย';
@@ -924,7 +994,7 @@
         btnCfg.classList.add('hidden');
       }
 
-      const activeStaffCount = state.orders.filter(o => o.status === 'pending_cash' || o.status === 'cooking' || o.status === 'ready').length;
+      const activeStaffCount = state.orders.filter(o => !o.isLocalPending && (o.status === 'pending_cash' || o.status === 'cooking' || o.status === 'ready')).length;
       const badge = document.getElementById('staffBadgeCount');
       if (staffUnlocked && activeStaffCount > 0) {
         badge.textContent = activeStaffCount;
@@ -948,7 +1018,7 @@
 
     function checkReadyAlertForCustomer() {
       const myOrders = getMyOrdersOnly();
-      const newlyReady = myOrders.filter(o => o.status === 'ready' && !state.notifiedReadyIds.includes(o.id));
+      const newlyReady = myOrders.filter(o => !o.isLocalPending && o.status === 'ready' && !state.notifiedReadyIds.includes(o.id));
       if (newlyReady.length > 0) {
         newlyReady.forEach(o => state.notifiedReadyIds.push(o.id));
         saveState();
@@ -960,7 +1030,7 @@
     function renderCustomerView() {
       const myOrders = getMyOrdersOnly();
       const activeMyOrders = myOrders.filter(o => o.status !== 'picked_up');
-      const readyMyOrders = activeMyOrders.filter(o => o.status === 'ready');
+      const readyMyOrders = activeMyOrders.filter(o => !o.isLocalPending && o.status === 'ready');
 
       const cartCount = state.cart.reduce((s, i) => s + i.qty, 0);
       const cartBar = document.getElementById('cartBar');
@@ -1027,7 +1097,7 @@
           <div onclick="setCustomerTab('status')" class="mx-3.5 mt-3 p-3 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2 cursor-pointer">
             <div class="min-w-0">
               <div class="text-xs font-bold text-amber-950 truncate">
-                คิวของคุณ #${activeMyOrders[0].queueNo} • คุณ ${activeMyOrders[0].customerName} • ${getStatusThai(activeMyOrders[0])}
+                ${activeMyOrders[0].isLocalPending ? 'กำลังส่งคิว' : `คิวของคุณ #${activeMyOrders[0].queueNo}`} • คุณ ${activeMyOrders[0].customerName} • ${getStatusThai(activeMyOrders[0])}
               </div>
               <div class="text-[11px] text-amber-800 truncate">
                 ${activeMyOrders[0].items.map(i => `${i.name} x${i.qty}`).join(', ')}
@@ -1116,19 +1186,20 @@
 
           ${orders.map(o => {
             const stepIdx = o.status === 'pending_cash' ? 1 : o.status === 'cooking' ? 2 : o.status === 'ready' ? 3 : 4;
-            const isReady = o.status === 'ready';
+            const isReady = !o.isLocalPending && o.status === 'ready';
             const isCashWait = o.status === 'pending_cash';
             return `
               <div class="bg-white rounded-2xl p-3.5 border ${isReady ? 'border-emerald-500 ring-2 ring-emerald-200' : 'border-stone-200'} shadow-xs space-y-3">
                 <div class="flex items-start justify-between gap-2">
                   <div>
                     <div class="flex items-center gap-2 flex-wrap">
-                      <span class="text-base font-extrabold text-stone-900">คิว #${o.queueNo}</span>
+                      <span class="text-base font-extrabold text-stone-900">${o.isLocalPending ? 'รอเลขคิว' : `คิว #${o.queueNo}`}</span>
                       <span class="text-xs font-bold text-amber-900 bg-amber-100 px-2 py-0.5 rounded-full">คุณ ${o.customerName}</span>
                       <span class="text-[11px] text-stone-400">${o.createdAt}</span>
                     </div>
-                    <div class="text-xs font-bold mt-1 ${isReady ? 'text-emerald-600' : isCashWait ? 'text-amber-700' : 'text-sky-700'}">
-                      ${isReady ? '✅ เสร็จแล้ว! เดินมารับที่จุดรับคิวได้เลย' :
+                    <div class="text-xs font-bold mt-1 ${isReady ? 'text-emerald-600' : o.isLocalPending ? 'text-amber-700' : isCashWait ? 'text-amber-700' : 'text-sky-700'}">
+                      ${o.isLocalPending ? '⏳ บันทึกบิลไว้แล้ว • กำลังส่งเข้าระบบร้าน...' :
+                        isReady ? '✅ เสร็จแล้ว! เดินมารับที่จุดรับคิวได้เลย' :
                         isCashWait ? '💵 รอรับเงินสด (ยืนยันแล้วจะเริ่มทำ)' :
                         o.status === 'cooking' ? '🔥 กำลังปรุงอาหารให้คุณ...' : '🎉 รับอาหารเรียบร้อยแล้ว'}
                     </div>
@@ -1339,7 +1410,7 @@
         return;
       }
       const suggested = suggestUniqueCustomerName(clean);
-      const queuesText = dupes.map(d => `คิว #${d.queueNo}`).join(', ');
+      const queuesText = dupes.map(d => d.isLocalPending ? 'กำลังส่งคิว' : `คิว #${d.queueNo}`).join(', ');
       alertBox.classList.remove('hidden');
       alertBox.innerHTML = `
         <div>⚠️ มีชื่อ "<b>${escapeHtml(clean)}</b>" ที่กำลังรอรับอาหารอยู่แล้ว (${queuesText})</div>
@@ -1459,7 +1530,7 @@
       if (dupes.length > 0) {
         const suggested = suggestUniqueCustomerName(customerName);
         const proceed = window.confirm(
-          `มีชื่อ "${customerName}" ที่ยังอยู่ในคิว (${dupes.map(d => '#' + d.queueNo).join(', ')})\n\nแนะนำเปลี่ยนเป็น "${suggested}" เพื่อไม่ให้เรียกชื่อซ้ำ\nกด "ตกลง" เพื่อใช้ชื่อ "${customerName}" ต่อ หรือกด "ยกเลิก" เพื่อเปลี่ยนชื่อครับ`
+          `มีชื่อ "${customerName}" ที่ยังอยู่ในคิว (${dupes.map(d => d.isLocalPending ? 'กำลังส่งคิว' : '#' + d.queueNo).join(', ')})\n\nแนะนำเปลี่ยนเป็น "${suggested}" เพื่อไม่ให้เรียกชื่อซ้ำ\nกด "ตกลง" เพื่อใช้ชื่อ "${customerName}" ต่อ หรือกด "ยกเลิก" เพื่อเปลี่ยนชื่อครับ`
         );
         if (!proceed) {
           if (nameInput) nameInput.focus();
@@ -1467,13 +1538,12 @@
         }
       }
 
-      const submitBtn = document.getElementById('submitOrderBtn');
-      submitBtn.disabled = true;
-      submitBtn.textContent = 'กำลังส่งออเดอร์...';
-
       state.customerName = customerName;
       const total = getCartTotal();
       const isQr = checkoutPayMethod === 'qr';
+      const nowTime = new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+      const tempId = 'TEMP-' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+
       const orderPayload = {
         customerName,
         items: state.cart.map(c => ({
@@ -1489,30 +1559,48 @@
         slipName: isQr ? (uploadedSlipName || 'qr_confirm.jpg') : ''
       };
 
-      const res = await sendCommandToServer({ action: 'createOrder', order: orderPayload });
-      submitBtn.disabled = false;
+      const localOrderCard = {
+        id: tempId,
+        queueNo: '...',
+        customerName,
+        items: orderPayload.items,
+        total,
+        payMethod: isQr ? 'qr' : 'cash',
+        payStatus: isQr ? 'paid' : 'unpaid',
+        status: isQr ? 'cooking' : 'pending_cash',
+        slipName: orderPayload.slipName,
+        createdAt: nowTime,
+        isLocalPending: true
+      };
 
-      if (res && res.ok && res.order) {
-        state.myOrderIds.unshift(res.order.id);
-        state.cart = [];
-        state.customerTab = 'status';
-        saveState();
-        closeCheckoutModal();
-        renderAll();
+      state.orders.unshift(localOrderCard);
+      state.myOrderIds.unshift(tempId);
+      state.cart = [];
+      state.customerTab = 'status';
+      saveState();
 
-        if (isQr) {
-          showToast(`✅ ชำระ QR แล้ว! คิว #${res.order.queueNo} (คุณ ${customerName}) กำลังทำ`);
-        } else {
-          showToast(`💵 ออกคิว #${res.order.queueNo} (คุณ ${customerName}) แล้ว กรุณาจ่ายเงินสดก่อนเริ่มทำ`);
-        }
-      }
+      pendingOutbox.push({ tempId, orderPayload, queuedAt: Date.now() });
+      saveOutbox();
+
+      closeCheckoutModal();
+      renderAll();
+      showToast(isQr
+        ? `บันทึกบิลคุณ ${customerName} แล้ว กำลังยืนยันเลขคิวกับร้าน...`
+        : `บันทึกบิลเงินสดคุณ ${customerName} แล้ว กำลังออกเลขคิว...`);
+
+      flushPendingOutbox();
     }
 
     function renderStaffView() {
-      const cashOrders = state.orders.filter(o => o.status === 'pending_cash');
-      const cookingOrders = state.orders.filter(o => o.status === 'cooking');
-      const readyOrders = state.orders.filter(o => o.status === 'ready');
-      const doneOrders = state.orders.filter(o => o.status === 'picked_up');
+      const paidOrders = state.orders.filter(o => !o.isLocalPending && (o.payStatus === 'paid' || o.payMethod === 'qr') && o.status !== 'pending_cash');
+      const qrTotal = paidOrders.filter(o => o.payMethod === 'qr').reduce((s, o) => s + Number(o.total || 0), 0);
+      const cashTotal = paidOrders.filter(o => o.payMethod === 'cash').reduce((s, o) => s + Number(o.total || 0), 0);
+      const totalPaid = qrTotal + cashTotal;
+
+      const cashOrders = state.orders.filter(o => !o.isLocalPending && o.status === 'pending_cash');
+      const cookingOrders = state.orders.filter(o => !o.isLocalPending && o.status === 'cooking');
+      const readyOrders = state.orders.filter(o => !o.isLocalPending && o.status === 'ready');
+      const doneOrders = state.orders.filter(o => !o.isLocalPending && o.status === 'picked_up');
 
       const tabs = [
         { id: 'pending_cash', label: '💵 รอรับเงิน', count: cashOrders.length },
@@ -1529,8 +1617,8 @@
       else if (state.staffTab === 'picked_up') listToShow = doneOrders;
 
       return `
-        <div class="bg-white border-b border-stone-200 px-3 py-2.5">
-          <div class="flex items-center justify-between mb-2">
+        <div class="bg-white border-b border-stone-200 px-3 py-2.5 space-y-2">
+          <div class="flex items-center justify-between">
             <span class="font-bold text-sm text-stone-900">จัดการคิว • รับเงินสด • ห้องครัว</span>
             <div class="flex items-center gap-2">
               <button onclick="syncFromCloud(false)" class="text-[11px] font-semibold text-sky-800 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded-lg">
@@ -1542,6 +1630,22 @@
               <button onclick="resetQueueData()" class="text-[11px] text-stone-500 underline">ล้างคิว</button>
             </div>
           </div>
+
+          <div class="grid grid-cols-3 gap-1.5 bg-stone-50 border border-stone-200/80 rounded-xl p-2 text-center">
+            <div>
+              <div class="text-[10px] text-stone-500">ยอดรับแล้วรวม</div>
+              <div class="text-xs font-extrabold text-stone-900">${formatBath(totalPaid)}</div>
+            </div>
+            <div>
+              <div class="text-[10px] text-sky-700">PromptPay QR</div>
+              <div class="text-xs font-bold text-sky-800">${formatBath(qrTotal)}</div>
+            </div>
+            <div>
+              <div class="text-[10px] text-amber-700">เงินสด</div>
+              <div class="text-xs font-bold text-amber-800">${formatBath(cashTotal)}</div>
+            </div>
+          </div>
+
           <div class="flex gap-1.5 overflow-x-auto no-scrollbar">
             ${tabs.map(t => `
               <button onclick="setStaffTab('${t.id}')"
@@ -2017,6 +2121,8 @@
       if (res && res.ok) {
         state.myOrderIds = [];
         state.notifiedReadyIds = [];
+        pendingOutbox = [];
+        saveOutbox();
         saveState();
         showToast('ล้างข้อมูลคิวทั้งหมดแล้ว');
       }
@@ -2124,9 +2230,7 @@
     function copyShareLinkWithApi() {
       const apiUrl = getApiUrl();
       const base = window.location.origin + window.location.pathname;
-      const shareUrl = apiUrl && !DEFAULT_APPS_SCRIPT_URL
-        ? `${base}?api=${encodeURIComponent(apiUrl)}`
-        : base;
+      const shareUrl = apiUrl ? `${base}?api=${encodeURIComponent(apiUrl)}` : base;
 
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(shareUrl).then(() => {
