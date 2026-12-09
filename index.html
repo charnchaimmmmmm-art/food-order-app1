@@ -25,34 +25,47 @@
 <body class="bg-stone-100 text-stone-800 min-h-screen">
   <div id="app" class="max-w-md mx-auto min-h-screen bg-stone-50 shadow-xl flex flex-col relative border-x border-stone-200/80">
 
-    <!-- Top Header -->
-    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-stone-200 px-3.5 py-2.5">
-      <div class="flex items-center justify-between gap-2">
-        <div onclick="handleShopTitleTap()" class="flex items-center gap-2 min-w-0 cursor-pointer select-none">
-          <div class="w-9 h-9 rounded-xl bg-amber-600 text-white flex items-center justify-center font-bold text-base shrink-0 shadow-sm">
+    <!-- Top Action Bar -->
+    <div class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-stone-200 px-3.5 py-2 flex items-center justify-between gap-2">
+      <span class="text-[11px] font-semibold text-stone-500 truncate">รับเองที่จุดรับคิว • เสร็จแล้วเรียกชื่อ</span>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button onclick="setView('customer')" id="btnViewCustomer"
+          class="px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1 bg-amber-600 text-white shadow-xs">
+          <span>📱</span><span>ลูกค้า</span>
+        </button>
+        <button onclick="setView('staff')" id="btnViewStaff"
+          class="hidden px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1 bg-stone-100 text-stone-700 hover:bg-stone-200 relative">
+          <span>👨‍🍳</span><span>ร้าน/ครัว</span>
+          <span id="staffBadgeCount" class="hidden -top-1.5 -right-1.5 absolute bg-rose-600 text-white text-[10px] font-bold min-w-[18px] h-[18px] rounded-full flex items-center justify-center px-1">0</span>
+        </button>
+        <button onclick="setView('sheet')" id="btnViewSheet"
+          class="hidden px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1 bg-stone-100 text-stone-700 hover:bg-stone-200">
+          <span>📊</span><span>Sheet</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Centered Brand Banner + Overlapping Circular Logo & Shop Name -->
+    <header class="bg-white border-b border-stone-200 pb-3.5">
+      <div class="relative h-28 w-full bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 overflow-visible">
+        <img id="shopBannerImg" src="" alt="แบนเนอร์ร้าน"
+          class="hidden w-full h-full object-cover"
+          onerror="this.classList.add('hidden')" />
+        <div class="absolute inset-0 bg-black/15 pointer-events-none"></div>
+
+        <!-- Centered Circular Logo -->
+        <div onclick="handleShopTitleTap()"
+          class="absolute left-1/2 -bottom-10 -translate-x-1/2 z-10 cursor-pointer select-none">
+          <div id="shopLogoBox"
+            class="w-20 h-20 rounded-full bg-white ring-4 ring-white shadow-md border border-stone-200 flex items-center justify-center overflow-hidden text-4xl">
             🍽️
           </div>
-          <div class="min-w-0">
-            <h1 id="shopTitleHeader" class="font-bold text-sm text-stone-900 truncate">ครัวบ้านสวน • สั่ง & รับคิว</h1>
-            <p id="shopSubtitleHeader" class="text-[11px] text-stone-500 truncate">สั่งง่าย รับเองที่จุดรับคิว เสร็จแล้วเรียกชื่อ</p>
-          </div>
         </div>
+      </div>
 
-        <div class="flex items-center gap-1.5 shrink-0">
-          <button onclick="setView('customer')" id="btnViewCustomer"
-            class="px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1 bg-amber-600 text-white shadow-xs">
-            <span>📱</span><span>ลูกค้า</span>
-          </button>
-          <button onclick="setView('staff')" id="btnViewStaff"
-            class="hidden px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1 bg-stone-100 text-stone-700 hover:bg-stone-200 relative">
-            <span>👨‍🍳</span><span>ร้าน/ครัว</span>
-            <span id="staffBadgeCount" class="hidden -top-1.5 -right-1.5 absolute bg-rose-600 text-white text-[10px] font-bold min-w-[18px] h-[18px] rounded-full flex items-center justify-center px-1">0</span>
-          </button>
-          <button onclick="setView('sheet')" id="btnViewSheet"
-            class="hidden px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1 bg-stone-100 text-stone-700 hover:bg-stone-200">
-            <span>📊</span><span>Sheet</span>
-          </button>
-        </div>
+      <div onclick="handleShopTitleTap()" class="pt-12 px-4 text-center cursor-pointer select-none">
+        <h1 id="shopTitleHeader" class="font-bold text-base text-stone-900 leading-snug">ครัวบ้านสวน • สั่ง & รับคิว</h1>
+        <p id="shopSubtitleHeader" class="text-xs text-stone-500 mt-0.5">สั่งง่าย รับเองที่จุดรับคิว เสร็จแล้วเรียกชื่อ</p>
       </div>
     </header>
 
@@ -282,6 +295,11 @@
   </div>
 
   <script>
+    // ตั้งค่าโลโก้และแบนเนอร์ร้านตรงนี้ได้เลยครับ
+    const SHOP_LOGO_URL = ''; // ใส่ลิงก์รูปโลโก้ร้าน เช่น 'https://.../logo.png'
+    const SHOP_LOGO_EMOJI = '🍽️'; // อิโมจิสำรองหากไม่ได้ใส่รูปโลโก้
+    const SHOP_BANNER_URL = ''; // ใส่ลิงก์รูปแบนเนอร์ด้านบน (ถ้าเว้นว่างจะเป็นพื้นสีส้ม-ทอง)
+
     const STORAGE_KEY = 'thai_food_queue_app_v4';
     const STAFF_UNLOCK_KEY = 'thai_food_staff_unlocked_v1';
     const STAFF_PIN = '1234';
@@ -306,6 +324,32 @@
     let staffUnlocked = checkInitialStaffAccess();
     let titleTapCount = 0;
     let titleTapTimer = null;
+
+    function renderShopBranding() {
+      const logoBox = document.getElementById('shopLogoBox');
+      const bannerImg = document.getElementById('shopBannerImg');
+      const cleanLogoUrl = String(SHOP_LOGO_URL || '').trim();
+      const cleanBannerUrl = String(SHOP_BANNER_URL || '').trim();
+      const safeEmoji = escapeHtml(SHOP_LOGO_EMOJI || '🍽️');
+
+      if (logoBox) {
+        if (cleanLogoUrl) {
+          logoBox.innerHTML = `<img src="${escapeAttr(cleanLogoUrl)}" alt="โลโก้ร้าน" class="w-full h-full object-cover" onerror="this.parentElement.innerHTML='${safeEmoji}'" />`;
+        } else {
+          logoBox.innerHTML = safeEmoji;
+        }
+      }
+
+      if (bannerImg) {
+        if (cleanBannerUrl) {
+          bannerImg.src = cleanBannerUrl;
+          bannerImg.classList.remove('hidden');
+        } else {
+          bannerImg.removeAttribute('src');
+          bannerImg.classList.add('hidden');
+        }
+      }
+    }
 
     function checkInitialStaffAccess() {
       const params = new URLSearchParams(window.location.search);
@@ -424,7 +468,6 @@
       }
     }
 
-    // Menu image rendering & compression helpers
     function renderMenuThumb(
       item,
       imgClass = 'w-14 h-14 rounded-2xl object-cover border border-amber-100 shrink-0',
@@ -486,7 +529,6 @@
       reader.readAsDataURL(file);
     }
 
-    // Modal temporary state
     let modalItem = null;
     let modalQty = 1;
     let modalSpicy = 'เผ็ดกลาง';
@@ -494,7 +536,6 @@
     let checkoutPayMethod = 'qr';
     let uploadedSlipName = '';
 
-    // Web Audio Chime when order is ready for pickup
     function playReadySound() {
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -575,7 +616,6 @@
       return `${clean} (${idx})`;
     }
 
-    // PromptPay QR Generator (EMVCo standard payload + deterministic visual QR grid)
     function crc16(str) {
       let crc = 0xFFFF;
       for (let i = 0; i < str.length; i++) {
@@ -629,11 +669,7 @@
       }
 
       function isFinder(r, c) {
-        const boxes = [
-          [0, 0],
-          [0, size - 7],
-          [size - 7, 0]
-        ];
+        const boxes = [[0, 0], [0, size - 7], [size - 7, 0]];
         for (const [br, bc] of boxes) {
           if (r >= br && r < br + 7 && c >= bc && c < bc + 7) {
             const dr = r - br;
@@ -662,7 +698,6 @@
       }
     }
 
-    // Google Form submission (without Apps Script)
     function getStatusThai(order) {
       if (order.status === 'pending_cash') return 'รอรับเงินสด';
       if (order.status === 'cooking') return 'กำลังทำ';
@@ -729,7 +764,6 @@
       saveState();
     }
 
-    // Render Main Router
     function renderAll() {
       if (!staffUnlocked && (state.view === 'staff' || state.view === 'sheet')) {
         state.view = 'customer';
@@ -739,9 +773,10 @@
         state.selectedCategory = 'ทั้งหมด';
       }
 
+      renderShopBranding();
       document.getElementById('shopTitleHeader').textContent = state.sheetConfig.shopName || 'ครัวบ้านสวน • สั่ง & รับคิว';
       document.getElementById('shopSubtitleHeader').textContent = staffUnlocked
-        ? 'โหมดร้าน/ครัวเปิดอยู่ (แตะชื่อร้าน 5 ครั้งเพื่อซ่อน)'
+        ? 'โหมดร้าน/ครัวเปิดอยู่ (แตะโลโก้หรือชื่อร้าน 5 ครั้งเพื่อซ่อน)'
         : 'สั่งง่าย รับเองที่จุดรับคิว เสร็จแล้วเรียกชื่อ';
 
       const btnC = document.getElementById('btnViewCustomer');
@@ -793,7 +828,6 @@
       }
     }
 
-    // ==================== CUSTOMER VIEW ====================
     function renderCustomerView() {
       const myOrders = getMyOrdersOnly();
       const activeMyOrders = myOrders.filter(o => o.status !== 'picked_up');
@@ -815,7 +849,6 @@
         : state.menu.filter(m => m.category === state.selectedCategory);
 
       return `
-        <!-- Self-Pickup Customer Name Input & Sub-tabs -->
         <div class="bg-white border-b border-stone-200 px-3.5 py-2.5 space-y-2.5">
           <div>
             <div class="flex items-center justify-between gap-2 mb-1">
@@ -841,7 +874,6 @@
           </div>
         </div>
 
-        <!-- Ready Pickup Banner (Only for this customer's ready orders) -->
         ${readyMyOrders.length ? `
           <div class="mx-3.5 mt-3 p-3.5 rounded-2xl bg-emerald-600 text-white shadow-md pulse-ready">
             <div class="flex items-center justify-between gap-2">
@@ -860,7 +892,6 @@
           </div>
         ` : ''}
 
-        <!-- Active Live Queue Strip on Menu Tab (Only for this customer's orders) -->
         ${state.customerTab === 'menu' && activeMyOrders.length ? `
           <div onclick="setCustomerTab('status')" class="mx-3.5 mt-3 p-3 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2 cursor-pointer">
             <div class="min-w-0">
@@ -876,7 +907,6 @@
         ` : ''}
 
         ${state.customerTab === 'menu' ? `
-          <!-- Category Tabs -->
           <div class="flex gap-2 overflow-x-auto no-scrollbar px-3.5 pt-3 pb-1">
             ${categories.map(cat => `
               <button onclick="selectCategory('${escapeAttr(cat)}')"
@@ -886,7 +916,6 @@
             `).join('')}
           </div>
 
-          <!-- Menu Cards -->
           <div class="p-3.5 space-y-2.5">
             ${filteredMenu.length ? filteredMenu.map(item => `
               <div class="bg-white rounded-2xl p-3 border border-stone-200/80 shadow-2xs flex items-center justify-between gap-3 ${item.available ? '' : 'opacity-60'}">
@@ -969,7 +998,6 @@
                   </div>
                 </div>
 
-                <!-- 4-Step Progress Bar -->
                 <div class="grid grid-cols-4 gap-1 pt-1">
                   ${[
                     { n: 1, label: 'รับบิล/จ่าย' },
@@ -984,7 +1012,6 @@
                   `).join('')}
                 </div>
 
-                <!-- Order Items -->
                 <div class="bg-stone-50 rounded-xl p-2.5 text-xs space-y-1 border border-stone-100">
                   ${o.items.map(it => {
                     const sub = [it.spicy, ...(it.addons || []), it.note ? `"${it.note}"` : ''].filter(Boolean).join(' • ');
@@ -1024,7 +1051,6 @@
       saveState();
     }
 
-    // ==================== CUSTOMIZE ITEM MODAL ====================
     function openOptionModal(menuId) {
       const item = state.menu.find(m => m.id === menuId);
       if (!item || !item.available) return;
@@ -1129,7 +1155,6 @@
       return state.cart.reduce((sum, item) => sum + item.price * item.qty, 0);
     }
 
-    // ==================== CHECKOUT MODAL ====================
     function openCheckoutModal() {
       if (!state.cart.length) return;
       checkoutPayMethod = 'qr';
@@ -1346,7 +1371,6 @@
       }
     }
 
-    // ==================== STAFF / KITCHEN VIEW ====================
     function renderStaffView() {
       const cashOrders = state.orders.filter(o => o.status === 'pending_cash');
       const cookingOrders = state.orders.filter(o => o.status === 'cooking');
@@ -1424,7 +1448,6 @@
                   }).join('')}
                 </div>
 
-                <!-- Action Buttons by Stage -->
                 <div class="flex gap-2 pt-1">
                   ${o.status === 'pending_cash' ? `
                     <button onclick="updateOrderStatus('${o.id}', 'cooking')"
@@ -1461,7 +1484,6 @@
     function renderMenuAndAddonManager() {
       return `
         <div class="p-3.5 space-y-4">
-          <!-- Menu Management Section -->
           <div class="bg-white rounded-2xl p-3.5 border border-stone-200 space-y-3">
             <div class="flex items-center justify-between gap-2">
               <div>
@@ -1503,7 +1525,6 @@
             </div>
           </div>
 
-          <!-- Add-ons (ของเสริม) Management Section -->
           <div class="bg-white rounded-2xl p-3.5 border border-stone-200 space-y-3">
             <div>
               <h3 class="font-bold text-sm text-stone-900">จัดการของเสริม / ท็อปปิ้ง (${state.addons.length})</h3>
@@ -1705,7 +1726,6 @@
       renderAll();
     }
 
-    // ==================== GOOGLE SHEET / FORM VIEW (NO APPS SCRIPT) ====================
     function renderSheetView() {
       const c = state.sheetConfig;
       return `
@@ -1784,7 +1804,6 @@
             </div>
           </div>
 
-          <!-- Log History -->
           <div class="bg-white rounded-2xl p-3.5 border border-stone-200 space-y-2">
             <div class="flex items-center justify-between">
               <h3 class="font-bold text-xs text-stone-900">ประวัติการส่งข้อมูลล่าสุด (${state.sheetLogs.length})</h3>
@@ -1846,7 +1865,6 @@
       renderAll();
     }
 
-    // Initial render
     renderAll();
   </script>
 </body>
