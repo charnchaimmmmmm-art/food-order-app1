@@ -75,14 +75,14 @@
     <div id="optionModal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex items-end justify-center">
       <div class="w-full max-w-md bg-white rounded-t-3xl p-4 pb-6 shadow-2xl max-h-[88vh] overflow-y-auto">
         <div class="flex items-start justify-between gap-3 pb-3 border-b border-stone-100">
-          <div class="flex items-center gap-3">
-            <div id="optEmoji" class="w-14 h-14 rounded-2xl bg-amber-50 flex items-center justify-center text-3xl border border-amber-100">🍜</div>
-            <div>
-              <h3 id="optName" class="font-bold text-base text-stone-900"></h3>
+          <div class="flex items-center gap-3 min-w-0">
+            <div id="optThumbContainer" class="shrink-0"></div>
+            <div class="min-w-0">
+              <h3 id="optName" class="font-bold text-base text-stone-900 truncate"></h3>
               <p id="optBasePrice" class="text-sm font-semibold text-amber-700"></p>
             </div>
           </div>
-          <button onclick="closeOptionModal()" class="w-8 h-8 rounded-full bg-stone-100 text-stone-600 flex items-center justify-center text-sm font-bold">✕</button>
+          <button onclick="closeOptionModal()" class="w-8 h-8 rounded-full bg-stone-100 text-stone-600 flex items-center justify-center text-sm font-bold shrink-0">✕</button>
         </div>
 
         <div class="mt-3.5 space-y-4">
@@ -205,9 +205,9 @@
       </div>
     </div>
 
-    <!-- Edit Menu Modal (Staff Menu Management) -->
+    <!-- Edit Menu Modal (Staff Menu Management + Food Image) -->
     <div id="editMenuModal" class="hidden fixed inset-0 z-50 bg-black/55 backdrop-blur-[1px] flex items-center justify-center p-4">
-      <div class="w-full max-w-md bg-white rounded-3xl p-4 shadow-2xl space-y-3">
+      <div class="w-full max-w-md bg-white rounded-3xl p-4 shadow-2xl space-y-3 max-h-[90vh] overflow-y-auto">
         <div class="flex items-center justify-between pb-2 border-b border-stone-100">
           <h3 id="editMenuModalTitle" class="font-bold text-sm text-stone-900">แก้ไขเมนู</h3>
           <button onclick="closeEditMenuModal()" class="w-8 h-8 rounded-full bg-stone-100 text-stone-600 flex items-center justify-center text-xs font-bold">✕</button>
@@ -215,7 +215,7 @@
         <input id="editMenuId" type="hidden" />
         <div class="grid grid-cols-4 gap-2">
           <div>
-            <label class="block text-[10px] font-bold text-stone-600 mb-1">อิโมจิ</label>
+            <label class="block text-[10px] font-bold text-stone-600 mb-1">อิโมจิสำรอง</label>
             <input id="editMenuEmoji" type="text" value="🍽️"
               class="w-full px-2.5 py-2 text-center text-base rounded-xl border border-stone-300" />
           </div>
@@ -243,6 +243,28 @@
             </datalist>
           </div>
         </div>
+
+        <!-- Food Image URL + Upload + Preview -->
+        <div>
+          <label class="block text-[10px] font-bold text-stone-600 mb-1">รูปภาพอาหาร (ลิงก์ URL หรือเลือกรูปจากเครื่อง)</label>
+          <input id="editMenuImageUrl" type="text" oninput="updateMenuImagePreview()"
+            placeholder="https://... หรืออัปโหลดรูปด้านล่าง"
+            class="w-full px-3 py-2 text-xs rounded-xl border border-stone-300" />
+          <div class="mt-1.5 flex items-center justify-between gap-2">
+            <input id="editMenuImageFile" type="file" accept="image/*" onchange="handleMenuImageFile(event)"
+              class="block w-full text-[11px] text-stone-600 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[11px] file:font-semibold file:bg-amber-100 file:text-amber-900" />
+            <button type="button" onclick="clearMenuImage()"
+              class="px-2.5 py-1 rounded-lg bg-stone-100 text-stone-600 text-[11px] font-semibold shrink-0">
+              ลบรูป
+            </button>
+          </div>
+          <div id="editMenuImagePreviewBox" class="hidden mt-2 flex items-center gap-2.5 bg-stone-50 p-2 rounded-xl border border-stone-200">
+            <img id="editMenuImagePreview" src="" alt="ตัวอย่างรูปอาหาร"
+              class="w-12 h-12 rounded-xl object-cover border border-stone-200 shrink-0" />
+            <span class="text-[11px] text-stone-600">ตัวอย่างรูปที่จะแสดงบนหน้าเมนู</span>
+          </div>
+        </div>
+
         <div>
           <label class="block text-[10px] font-bold text-stone-600 mb-1">รายละเอียดสั้นๆ</label>
           <input id="editMenuDesc" type="text" placeholder="เช่น ผัดสดใหม่ทุกจาน"
@@ -260,17 +282,17 @@
   </div>
 
   <script>
-    const STORAGE_KEY = 'thai_food_queue_app_v3';
+    const STORAGE_KEY = 'thai_food_queue_app_v4';
     const STAFF_UNLOCK_KEY = 'thai_food_staff_unlocked_v1';
     const STAFF_PIN = '1234';
 
     const DEFAULT_MENU = [
-      { id: 'm1', name: 'กะเพราหมูสับไข่ดาว', price: 65, category: 'จานหลัก', emoji: '🍳', available: true, desc: 'ผัดพริกแห้งใบกะเพราหอมๆ เสิร์ฟพร้อมไข่ดาวกรอบ' },
-      { id: 'm2', name: 'ข้าวผัดต้มยำกุ้ง', price: 85, category: 'จานหลัก', emoji: '🍤', available: true, desc: 'ข้าวผัดเครื่องต้มยำเข้มข้น กุ้งสดเด้ง' },
-      { id: 'm3', name: 'ก๋วยเตี๋ยวเรือหมูตุ๋น', price: 60, category: 'ก๋วยเตี๋ยว', emoji: '🍜', available: true, desc: 'น้ำซุปสมุนไพรเข้มข้น หมูตุ๋นเปื่อยนุ่ม' },
-      { id: 'm4', name: 'ผัดไทยกุ้งสด', price: 75, category: 'ก๋วยเตี๋ยว', emoji: '🍝', available: true, desc: 'เส้นเหนียวนุ่ม ซอสมะขามเปรี้ยวหวานกลมกล่อม' },
-      { id: 'm5', name: 'เกี๊ยวทอดกรอบ (6 ชิ้น)', price: 45, category: 'ของทานเล่น', emoji: '🥟', available: true, desc: 'แป้งบางกรอบ ไส้หมูปรุงรส ทานคู่ซอสหวาน' },
-      { id: 'm6', name: 'ชาไทยเย็น', price: 35, category: 'เครื่องดื่ม', emoji: '🧋', available: true, desc: 'ชาใต้สีส้มเข้มข้น หอมมันกำลังดี' }
+      { id: 'm1', name: 'กะเพราหมูสับไข่ดาว', price: 65, category: 'จานหลัก', emoji: '🍳', imageUrl: '', available: true, desc: 'ผัดพริกแห้งใบกะเพราหอมๆ เสิร์ฟพร้อมไข่ดาวกรอบ' },
+      { id: 'm2', name: 'ข้าวผัดต้มยำกุ้ง', price: 85, category: 'จานหลัก', emoji: '🍤', imageUrl: '', available: true, desc: 'ข้าวผัดเครื่องต้มยำเข้มข้น กุ้งสดเด้ง' },
+      { id: 'm3', name: 'ก๋วยเตี๋ยวเรือหมูตุ๋น', price: 60, category: 'ก๋วยเตี๋ยว', emoji: '🍜', imageUrl: '', available: true, desc: 'น้ำซุปสมุนไพรเข้มข้น หมูตุ๋นเปื่อยนุ่ม' },
+      { id: 'm4', name: 'ผัดไทยกุ้งสด', price: 75, category: 'ก๋วยเตี๋ยว', emoji: '🍝', imageUrl: '', available: true, desc: 'เส้นเหนียวนุ่ม ซอสมะขามเปรี้ยวหวานกลมกล่อม' },
+      { id: 'm5', name: 'เกี๊ยวทอดกรอบ (6 ชิ้น)', price: 45, category: 'ของทานเล่น', emoji: '🥟', imageUrl: '', available: true, desc: 'แป้งบางกรอบ ไส้หมูปรุงรส ทานคู่ซอสหวาน' },
+      { id: 'm6', name: 'ชาไทยเย็น', price: 35, category: 'เครื่องดื่ม', emoji: '🧋', imageUrl: '', available: true, desc: 'ชาใต้สีส้มเข้มข้น หอมมันกำลังดี' }
     ];
 
     const DEFAULT_ADDONS = [
@@ -395,7 +417,73 @@
     }
 
     function saveState() {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        showToast('พื้นที่จัดเก็บเบราว์เซอร์เต็ม แนะนำให้ใช้ลิงก์รูป URL หรือรูปขนาดเล็กลงครับ');
+      }
+    }
+
+    // Menu image rendering & compression helpers
+    function renderMenuThumb(
+      item,
+      imgClass = 'w-14 h-14 rounded-2xl object-cover border border-amber-100 shrink-0',
+      boxClass = 'w-14 h-14 rounded-2xl bg-amber-50 border border-amber-100 flex items-center justify-center text-3xl shrink-0'
+    ) {
+      const emoji = escapeHtml(item?.emoji || '🍽️');
+      const url = String(item?.imageUrl || '').trim();
+      if (url) {
+        return `<img src="${escapeAttr(url)}" alt="${escapeAttr(item?.name || 'เมนูอาหาร')}" class="${imgClass}" onerror="this.outerHTML='<div class=\\'${boxClass}\\'>${emoji}</div>'" />`;
+      }
+      return `<div class="${boxClass}">${emoji}</div>`;
+    }
+
+    function updateMenuImagePreview() {
+      const url = (document.getElementById('editMenuImageUrl')?.value || '').trim();
+      const box = document.getElementById('editMenuImagePreviewBox');
+      const img = document.getElementById('editMenuImagePreview');
+      if (!box || !img) return;
+      if (url) {
+        img.src = url;
+        box.classList.remove('hidden');
+      } else {
+        img.removeAttribute('src');
+        box.classList.add('hidden');
+      }
+    }
+
+    function clearMenuImage() {
+      const urlInput = document.getElementById('editMenuImageUrl');
+      const fileInput = document.getElementById('editMenuImageFile');
+      if (urlInput) urlInput.value = '';
+      if (fileInput) fileInput.value = '';
+      updateMenuImagePreview();
+    }
+
+    function handleMenuImageFile(event) {
+      const file = event.target?.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          const maxW = 600;
+          const scale = img.width > maxW ? maxW / img.width : 1;
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.75);
+          const urlInput = document.getElementById('editMenuImageUrl');
+          if (urlInput) {
+            urlInput.value = dataUrl;
+            updateMenuImagePreview();
+          }
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
     }
 
     // Modal temporary state
@@ -803,9 +891,7 @@
             ${filteredMenu.length ? filteredMenu.map(item => `
               <div class="bg-white rounded-2xl p-3 border border-stone-200/80 shadow-2xs flex items-center justify-between gap-3 ${item.available ? '' : 'opacity-60'}">
                 <div class="flex items-center gap-3 min-w-0">
-                  <div class="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-100 flex items-center justify-center text-3xl shrink-0">
-                    ${item.emoji || '🍽️'}
-                  </div>
+                  ${renderMenuThumb(item)}
                   <div class="min-w-0">
                     <div class="flex items-center gap-1.5">
                       <h3 class="font-bold text-sm text-stone-900 truncate">${item.name}</h3>
@@ -947,7 +1033,7 @@
       modalSpicy = 'เผ็ดกลาง';
       modalAddons = [];
 
-      document.getElementById('optEmoji').textContent = item.emoji || '🍽️';
+      document.getElementById('optThumbContainer').innerHTML = renderMenuThumb(item);
       document.getElementById('optName').textContent = item.name;
       document.getElementById('optBasePrice').textContent = `ราคาเริ่มต้น ${formatBath(item.price)}`;
       document.getElementById('optNote').value = '';
@@ -1379,8 +1465,8 @@
           <div class="bg-white rounded-2xl p-3.5 border border-stone-200 space-y-3">
             <div class="flex items-center justify-between gap-2">
               <div>
-                <h3 class="font-bold text-sm text-stone-900">จัดการเมนูและราคา (${state.menu.length})</h3>
-                <p class="text-[11px] text-stone-500">เพิ่ม แก้ไขราคา เปิด/ปิดขาย หรือลบเมนูได้ทันที</p>
+                <h3 class="font-bold text-sm text-stone-900">จัดการเมนู รูปภาพ และราคา (${state.menu.length})</h3>
+                <p class="text-[11px] text-stone-500">เพิ่มรูป แก้ไขราคา เปิด/ปิดขาย หรือลบเมนูได้ทันที</p>
               </div>
               <button onclick="openAddMenuModal()"
                 class="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shrink-0">
@@ -1392,7 +1478,7 @@
               ${state.menu.map(m => `
                 <div class="rounded-2xl p-3 border border-stone-200 bg-stone-50/60 flex items-center justify-between gap-2">
                   <div class="flex items-center gap-2.5 min-w-0">
-                    <span class="text-2xl shrink-0">${m.emoji || '🍽️'}</span>
+                    ${renderMenuThumb(m, 'w-12 h-12 rounded-xl object-cover border border-stone-200 shrink-0', 'w-12 h-12 rounded-xl bg-amber-50 border border-amber-100 flex items-center justify-center text-2xl shrink-0')}
                     <div class="min-w-0">
                       <div class="font-bold text-xs text-stone-900 truncate">${m.name}</div>
                       <div class="text-[11px] font-semibold text-amber-700">${formatBath(m.price)} <span class="text-stone-400 font-normal">• ${m.category}</span></div>
@@ -1460,20 +1546,26 @@
       document.getElementById('editMenuName').value = '';
       document.getElementById('editMenuPrice').value = '';
       document.getElementById('editMenuCategory').value = state.selectedCategory !== 'ทั้งหมด' ? state.selectedCategory : 'จานหลัก';
+      document.getElementById('editMenuImageUrl').value = '';
+      document.getElementById('editMenuImageFile').value = '';
       document.getElementById('editMenuDesc').value = '';
+      updateMenuImagePreview();
       document.getElementById('editMenuModal').classList.remove('hidden');
     }
 
     function openEditMenuModal(menuId) {
       const m = state.menu.find(item => item.id === menuId);
       if (!m) return;
-      document.getElementById('editMenuModalTitle').textContent = 'แก้ไขเมนูและราคา';
+      document.getElementById('editMenuModalTitle').textContent = 'แก้ไขเมนู รูปภาพ และราคา';
       document.getElementById('editMenuId').value = m.id;
       document.getElementById('editMenuEmoji').value = m.emoji || '🍽️';
       document.getElementById('editMenuName').value = m.name;
       document.getElementById('editMenuPrice').value = m.price;
       document.getElementById('editMenuCategory').value = m.category || 'จานหลัก';
+      document.getElementById('editMenuImageUrl').value = m.imageUrl || '';
+      document.getElementById('editMenuImageFile').value = '';
       document.getElementById('editMenuDesc').value = m.desc || '';
+      updateMenuImagePreview();
       document.getElementById('editMenuModal').classList.remove('hidden');
     }
 
@@ -1487,6 +1579,7 @@
       const name = document.getElementById('editMenuName').value.trim();
       const price = Number(document.getElementById('editMenuPrice').value);
       const category = document.getElementById('editMenuCategory').value.trim() || 'จานหลัก';
+      const imageUrl = document.getElementById('editMenuImageUrl').value.trim();
       const desc = document.getElementById('editMenuDesc').value.trim();
 
       if (!name) {
@@ -1499,7 +1592,7 @@
       }
 
       if (id) {
-        state.menu = state.menu.map(m => m.id === id ? { ...m, emoji, name, price, category, desc } : m);
+        state.menu = state.menu.map(m => m.id === id ? { ...m, emoji, name, price, category, imageUrl, desc } : m);
         showToast(`แก้ไขเมนู "${name}" แล้วครับ`);
       } else {
         state.menu.push({
@@ -1508,6 +1601,7 @@
           name,
           price,
           category,
+          imageUrl,
           desc,
           available: true
         });
