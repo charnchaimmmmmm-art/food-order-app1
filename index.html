@@ -91,7 +91,10 @@
           <div class="flex items-center gap-3 min-w-0">
             <div id="optThumbContainer" class="shrink-0"></div>
             <div class="min-w-0">
-              <h3 id="optName" class="font-bold text-base text-stone-900 truncate"></h3>
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <h3 id="optName" class="font-bold text-base text-stone-900 truncate"></h3>
+                <span id="optBestBadge" class="hidden text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">🔥 ขายดี/แนะนำ</span>
+              </div>
               <p id="optBasePrice" class="text-sm font-semibold text-amber-700"></p>
             </div>
           </div>
@@ -218,7 +221,7 @@
       </div>
     </div>
 
-    <!-- Edit Menu Modal (Staff Menu Management + Food Image) -->
+    <!-- Edit Menu Modal (Staff Menu Management + Food Image + Best Seller) -->
     <div id="editMenuModal" class="hidden fixed inset-0 z-50 bg-black/55 backdrop-blur-[1px] flex items-center justify-center p-4">
       <div class="w-full max-w-md bg-white rounded-3xl p-4 shadow-2xl space-y-3 max-h-[90vh] overflow-y-auto">
         <div class="flex items-center justify-between pb-2 border-b border-stone-100">
@@ -246,31 +249,30 @@
           </div>
           <div>
             <label class="block text-[10px] font-bold text-stone-600 mb-1">หมวดหมู่</label>
-            <input id="editMenuCategory" type="text" list="categorySuggestions" placeholder="จานหลัก"
-              class="w-full px-3 py-2 text-xs rounded-xl border border-stone-300" />
-            <datalist id="categorySuggestions">
-              <option value="จานหลัก"></option>
-              <option value="ก๋วยเตี๋ยว"></option>
-              <option value="ของทานเล่น"></option>
-              <option value="เครื่องดื่ม"></option>
-            </datalist>
+            <select id="editMenuCategory"
+              class="w-full px-2.5 py-2 text-xs rounded-xl border border-stone-300 bg-white"></select>
           </div>
         </div>
 
-        <!-- Food Image URL + Upload + Preview -->
+        <label class="flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-xs font-bold text-amber-950 cursor-pointer">
+          <input id="editMenuBestSeller" type="checkbox" class="rounded text-amber-600" />
+          <span>🔥 ตั้งเป็น "เมนูแนะนำ / เมนูขายดี"</span>
+        </label>
+
+        <!-- Food Image Upload + Optional URL + Preview -->
         <div>
-          <label class="block text-[10px] font-bold text-stone-600 mb-1">รูปภาพอาหาร (ลิงก์ URL หรือเลือกรูปจากเครื่อง)</label>
-          <input id="editMenuImageUrl" type="text" oninput="updateMenuImagePreview()"
-            placeholder="https://... หรืออัปโหลดรูปด้านล่าง"
-            class="w-full px-3 py-2 text-xs rounded-xl border border-stone-300" />
-          <div class="mt-1.5 flex items-center justify-between gap-2">
+          <label class="block text-[10px] font-bold text-stone-600 mb-1">รูปภาพอาหาร (เลือกรูปจากมือถือหรือวางลิงก์)</label>
+          <div class="flex items-center justify-between gap-2">
             <input id="editMenuImageFile" type="file" accept="image/*" onchange="handleMenuImageFile(event)"
-              class="block w-full text-[11px] text-stone-600 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[11px] file:font-semibold file:bg-amber-100 file:text-amber-900" />
+              class="block w-full text-[11px] text-stone-600 file:mr-2 file:py-1.5 file:px-2.5 file:rounded-lg file:border-0 file:text-[11px] file:font-semibold file:bg-amber-100 file:text-amber-900" />
             <button type="button" onclick="clearMenuImage()"
-              class="px-2.5 py-1 rounded-lg bg-stone-100 text-stone-600 text-[11px] font-semibold shrink-0">
+              class="px-2.5 py-1.5 rounded-lg bg-stone-100 text-stone-600 text-[11px] font-semibold shrink-0">
               ลบรูป
             </button>
           </div>
+          <input id="editMenuImageUrl" type="text" oninput="updateMenuImagePreview()"
+            placeholder="ลิงก์รูป URL (ไม่บังคับ หากเลือกรูปจากเครื่องแล้ว)"
+            class="mt-1.5 w-full px-3 py-1.5 text-xs rounded-xl border border-stone-300" />
           <div id="editMenuImagePreviewBox" class="hidden mt-2 flex items-center gap-2.5 bg-stone-50 p-2 rounded-xl border border-stone-200">
             <img id="editMenuImagePreview" src="" alt="ตัวอย่างรูปอาหาร"
               class="w-12 h-12 rounded-xl object-cover border border-stone-200 shrink-0" />
@@ -295,22 +297,23 @@
   </div>
 
   <script>
-    // ตั้งค่าโลโก้และแบนเนอร์ร้านตรงนี้ได้เลยครับ
-    const SHOP_LOGO_URL = ''; // ใส่ลิงก์รูปโลโก้ร้าน เช่น 'https://.../logo.png'
-    const SHOP_LOGO_EMOJI = '🍽️'; // อิโมจิสำรองหากไม่ได้ใส่รูปโลโก้
-    const SHOP_BANNER_URL = ''; // ใส่ลิงก์รูปแบนเนอร์ด้านบน (ถ้าเว้นว่างจะเป็นพื้นสีส้ม-ทอง)
+    // อิโมจิสำรองและแบนเนอร์เริ่มต้น (โลโก้รูปภาพสามารถเลือกจากมือถือได้ในหน้าตั้งค่า ไม่ต้องแก้โค้ด)
+    const SHOP_LOGO_EMOJI = '🍽️';
+    const SHOP_BANNER_URL = '';
 
-    const STORAGE_KEY = 'thai_food_queue_app_v4';
+    const STORAGE_KEY = 'thai_food_queue_app_v5';
     const STAFF_UNLOCK_KEY = 'thai_food_staff_unlocked_v1';
     const STAFF_PIN = '1234';
 
+    const DEFAULT_CATEGORIES = ['จานหลัก', 'ก๋วยเตี๋ยว', 'ของทานเล่น', 'เครื่องดื่ม'];
+
     const DEFAULT_MENU = [
-      { id: 'm1', name: 'กะเพราหมูสับไข่ดาว', price: 65, category: 'จานหลัก', emoji: '🍳', imageUrl: '', available: true, desc: 'ผัดพริกแห้งใบกะเพราหอมๆ เสิร์ฟพร้อมไข่ดาวกรอบ' },
-      { id: 'm2', name: 'ข้าวผัดต้มยำกุ้ง', price: 85, category: 'จานหลัก', emoji: '🍤', imageUrl: '', available: true, desc: 'ข้าวผัดเครื่องต้มยำเข้มข้น กุ้งสดเด้ง' },
-      { id: 'm3', name: 'ก๋วยเตี๋ยวเรือหมูตุ๋น', price: 60, category: 'ก๋วยเตี๋ยว', emoji: '🍜', imageUrl: '', available: true, desc: 'น้ำซุปสมุนไพรเข้มข้น หมูตุ๋นเปื่อยนุ่ม' },
-      { id: 'm4', name: 'ผัดไทยกุ้งสด', price: 75, category: 'ก๋วยเตี๋ยว', emoji: '🍝', imageUrl: '', available: true, desc: 'เส้นเหนียวนุ่ม ซอสมะขามเปรี้ยวหวานกลมกล่อม' },
-      { id: 'm5', name: 'เกี๊ยวทอดกรอบ (6 ชิ้น)', price: 45, category: 'ของทานเล่น', emoji: '🥟', imageUrl: '', available: true, desc: 'แป้งบางกรอบ ไส้หมูปรุงรส ทานคู่ซอสหวาน' },
-      { id: 'm6', name: 'ชาไทยเย็น', price: 35, category: 'เครื่องดื่ม', emoji: '🧋', imageUrl: '', available: true, desc: 'ชาใต้สีส้มเข้มข้น หอมมันกำลังดี' }
+      { id: 'm1', name: 'กะเพราหมูสับไข่ดาว', price: 65, category: 'จานหลัก', bestSeller: true, emoji: '🍳', imageUrl: '', available: true, desc: 'ผัดพริกแห้งใบกะเพราหอมๆ เสิร์ฟพร้อมไข่ดาวกรอบ' },
+      { id: 'm2', name: 'ข้าวผัดต้มยำกุ้ง', price: 85, category: 'จานหลัก', bestSeller: false, emoji: '🍤', imageUrl: '', available: true, desc: 'ข้าวผัดเครื่องต้มยำเข้มข้น กุ้งสดเด้ง' },
+      { id: 'm3', name: 'ก๋วยเตี๋ยวเรือหมูตุ๋น', price: 60, category: 'ก๋วยเตี๋ยว', bestSeller: true, emoji: '🍜', imageUrl: '', available: true, desc: 'น้ำซุปสมุนไพรเข้มข้น หมูตุ๋นเปื่อยนุ่ม' },
+      { id: 'm4', name: 'ผัดไทยกุ้งสด', price: 75, category: 'ก๋วยเตี๋ยว', bestSeller: false, emoji: '🍝', imageUrl: '', available: true, desc: 'เส้นเหนียวนุ่ม ซอสมะขามเปรี้ยวหวานกลมกล่อม' },
+      { id: 'm5', name: 'เกี๊ยวทอดกรอบ (6 ชิ้น)', price: 45, category: 'ของทานเล่น', bestSeller: false, emoji: '🥟', imageUrl: '', available: true, desc: 'แป้งบางกรอบ ไส้หมูปรุงรส ทานคู่ซอสหวาน' },
+      { id: 'm6', name: 'ชาไทยเย็น', price: 35, category: 'เครื่องดื่ม', bestSeller: true, emoji: '🧋', imageUrl: '', available: true, desc: 'ชาใต้สีส้มเข้มข้น หอมมันกำลังดี' }
     ];
 
     const DEFAULT_ADDONS = [
@@ -325,16 +328,36 @@
     let titleTapCount = 0;
     let titleTapTimer = null;
 
+    function compressImageFileToDataUrl(file, maxSize = 480, quality = 0.75, callback) {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          const longest = Math.max(img.width, img.height);
+          const scale = longest > maxSize ? maxSize / longest : 1;
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          callback(canvas.toDataURL('image/jpeg', quality));
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
     function renderShopBranding() {
       const logoBox = document.getElementById('shopLogoBox');
       const bannerImg = document.getElementById('shopBannerImg');
-      const cleanLogoUrl = String(SHOP_LOGO_URL || '').trim();
+      const cleanLogoData = String(state.sheetConfig?.logoDataUrl || '').trim();
       const cleanBannerUrl = String(SHOP_BANNER_URL || '').trim();
       const safeEmoji = escapeHtml(SHOP_LOGO_EMOJI || '🍽️');
 
       if (logoBox) {
-        if (cleanLogoUrl) {
-          logoBox.innerHTML = `<img src="${escapeAttr(cleanLogoUrl)}" alt="โลโก้ร้าน" class="w-full h-full object-cover" onerror="this.parentElement.innerHTML='${safeEmoji}'" />`;
+        if (cleanLogoData) {
+          logoBox.innerHTML = `<img src="${escapeAttr(cleanLogoData)}" alt="โลโก้ร้าน" class="w-full h-full object-cover" onerror="this.parentElement.innerHTML='${safeEmoji}'" />`;
         } else {
           logoBox.innerHTML = safeEmoji;
         }
@@ -349,6 +372,28 @@
           bannerImg.classList.add('hidden');
         }
       }
+    }
+
+    function handleShopLogoFile(event) {
+      const file = event.target?.files?.[0];
+      if (!file) return;
+      compressImageFileToDataUrl(file, 360, 0.8, (dataUrl) => {
+        state.sheetConfig.logoDataUrl = dataUrl;
+        saveState();
+        renderShopBranding();
+        renderAll();
+        showToast('อัปเดตโลโก้ร้านจากเครื่องเรียบร้อยแล้วครับ');
+      });
+    }
+
+    function clearShopLogo() {
+      state.sheetConfig.logoDataUrl = '';
+      const fileInput = document.getElementById('cfgLogoFile');
+      if (fileInput) fileInput.value = '';
+      saveState();
+      renderShopBranding();
+      renderAll();
+      showToast('ล้างรูปโลโก้กลับไปใช้อิโมจิแล้วครับ');
     }
 
     function checkInitialStaffAccess() {
@@ -397,26 +442,46 @@
 
     let state = loadState();
 
+    function normalizeCategories(rawCats, menuList) {
+      const set = new Set();
+      (Array.isArray(rawCats) ? rawCats : DEFAULT_CATEGORIES).forEach(c => {
+        const clean = String(c || '').trim();
+        if (clean) set.add(clean);
+      });
+      (Array.isArray(menuList) ? menuList : []).forEach(m => {
+        const clean = String(m?.category || '').trim();
+        if (clean) set.add(clean);
+      });
+      if (!set.size) set.add('จานหลัก');
+      return Array.from(set);
+    }
+
     function loadState() {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
+        const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('thai_food_queue_app_v4');
         if (raw) {
           const parsed = JSON.parse(raw);
+          const menu = Array.isArray(parsed.menu) && parsed.menu.length
+            ? parsed.menu.map(m => ({ ...m, bestSeller: Boolean(m.bestSeller) }))
+            : DEFAULT_MENU;
+          const categories = normalizeCategories(parsed.categories, menu);
           return {
             view: 'customer',
             customerTab: parsed.customerTab === 'status' ? 'status' : 'menu',
             staffTab: parsed.staffTab || 'pending_cash',
             selectedCategory: parsed.selectedCategory || 'ทั้งหมด',
             customerName: parsed.customerName || '',
-            menu: Array.isArray(parsed.menu) && parsed.menu.length ? parsed.menu : DEFAULT_MENU,
+            categories,
+            menu,
             addons: Array.isArray(parsed.addons) ? parsed.addons : DEFAULT_ADDONS,
             orders: Array.isArray(parsed.orders) ? parsed.orders : [],
             cart: Array.isArray(parsed.cart) ? parsed.cart : [],
             myOrderIds: Array.isArray(parsed.myOrderIds) ? parsed.myOrderIds : [],
             queueCounter: typeof parsed.queueCounter === 'number' && parsed.queueCounter >= 1 ? parsed.queueCounter : 1,
             notifiedReadyIds: Array.isArray(parsed.notifiedReadyIds) ? parsed.notifiedReadyIds : [],
-            sheetConfig: parsed.sheetConfig || {
+            sheetConfig: {
               shopName: 'ครัวบ้านสวน • สั่ง & รับคิว',
+              logoDataUrl: '',
               promptpayId: '0812345678',
               formUrl: '',
               entryQueue: '',
@@ -425,7 +490,8 @@
               entryTotal: '',
               entryPayMethod: '',
               entryStatus: '',
-              autoSync: true
+              autoSync: true,
+              ...(parsed.sheetConfig || {})
             },
             sheetLogs: Array.isArray(parsed.sheetLogs) ? parsed.sheetLogs : []
           };
@@ -437,6 +503,7 @@
         staffTab: 'pending_cash',
         selectedCategory: 'ทั้งหมด',
         customerName: '',
+        categories: [...DEFAULT_CATEGORIES],
         menu: DEFAULT_MENU,
         addons: DEFAULT_ADDONS,
         orders: [],
@@ -446,6 +513,7 @@
         notifiedReadyIds: [],
         sheetConfig: {
           shopName: 'ครัวบ้านสวน • สั่ง & รับคิว',
+          logoDataUrl: '',
           promptpayId: '0812345678',
           formUrl: '',
           entryQueue: '',
@@ -464,7 +532,7 @@
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       } catch (e) {
-        showToast('พื้นที่จัดเก็บเบราว์เซอร์เต็ม แนะนำให้ใช้ลิงก์รูป URL หรือรูปขนาดเล็กลงครับ');
+        showToast('พื้นที่จัดเก็บเบราว์เซอร์เต็ม แนะนำให้ลบรูปหรือใช้รูปขนาดเล็กลงครับ');
       }
     }
 
@@ -506,27 +574,13 @@
     function handleMenuImageFile(event) {
       const file = event.target?.files?.[0];
       if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const img = new Image();
-        img.onload = () => {
-          const maxW = 600;
-          const scale = img.width > maxW ? maxW / img.width : 1;
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.round(img.width * scale);
-          canvas.height = Math.round(img.height * scale);
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.75);
-          const urlInput = document.getElementById('editMenuImageUrl');
-          if (urlInput) {
-            urlInput.value = dataUrl;
-            updateMenuImagePreview();
-          }
-        };
-        img.src = e.target.result;
-      };
-      reader.readAsDataURL(file);
+      compressImageFileToDataUrl(file, 600, 0.75, (dataUrl) => {
+        const urlInput = document.getElementById('editMenuImageUrl');
+        if (urlInput) {
+          urlInput.value = dataUrl;
+          updateMenuImagePreview();
+        }
+      });
     }
 
     let modalItem = null;
@@ -769,7 +823,13 @@
         state.view = 'customer';
       }
 
-      if (state.selectedCategory !== 'ทั้งหมด' && !state.menu.some(m => m.category === state.selectedCategory)) {
+      state.categories = normalizeCategories(state.categories, state.menu);
+
+      if (
+        state.selectedCategory !== 'ทั้งหมด' &&
+        state.selectedCategory !== 'แนะนำ/ขายดี' &&
+        !state.categories.includes(state.selectedCategory)
+      ) {
         state.selectedCategory = 'ทั้งหมด';
       }
 
@@ -843,10 +903,12 @@
         cartBar.classList.add('hidden');
       }
 
-      const categories = ['ทั้งหมด', ...new Set(state.menu.map(m => m.category))];
+      const categories = ['ทั้งหมด', 'แนะนำ/ขายดี', ...state.categories];
       const filteredMenu = state.selectedCategory === 'ทั้งหมด'
         ? state.menu
-        : state.menu.filter(m => m.category === state.selectedCategory);
+        : state.selectedCategory === 'แนะนำ/ขายดี'
+          ? state.menu.filter(m => Boolean(m.bestSeller))
+          : state.menu.filter(m => m.category === state.selectedCategory);
 
       return `
         <div class="bg-white border-b border-stone-200 px-3.5 py-2.5 space-y-2.5">
@@ -908,12 +970,20 @@
 
         ${state.customerTab === 'menu' ? `
           <div class="flex gap-2 overflow-x-auto no-scrollbar px-3.5 pt-3 pb-1">
-            ${categories.map(cat => `
-              <button onclick="selectCategory('${escapeAttr(cat)}')"
-                class="px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition ${state.selectedCategory === cat ? 'bg-stone-900 text-white' : 'bg-white text-stone-600 border border-stone-200'}">
-                ${cat}
-              </button>
-            `).join('')}
+            ${categories.map(cat => {
+              const isBest = cat === 'แนะนำ/ขายดี';
+              const active = state.selectedCategory === cat;
+              return `
+                <button onclick="selectCategory('${escapeAttr(cat)}')"
+                  class="px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition ${
+                    active
+                      ? (isBest ? 'bg-amber-600 text-white' : 'bg-stone-900 text-white')
+                      : (isBest ? 'bg-amber-50 text-amber-900 border border-amber-300' : 'bg-white text-stone-600 border border-stone-200')
+                  }">
+                  ${isBest ? '🔥 เมนูแนะนำ / ขายดี' : cat}
+                </button>
+              `;
+            }).join('')}
           </div>
 
           <div class="p-3.5 space-y-2.5">
@@ -922,8 +992,9 @@
                 <div class="flex items-center gap-3 min-w-0">
                   ${renderMenuThumb(item)}
                   <div class="min-w-0">
-                    <div class="flex items-center gap-1.5">
+                    <div class="flex items-center gap-1.5 flex-wrap">
                       <h3 class="font-bold text-sm text-stone-900 truncate">${item.name}</h3>
+                      ${item.bestSeller ? `<span class="text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full shrink-0">🔥 ขายดี</span>` : ''}
                       ${!item.available ? `<span class="text-[10px] font-bold bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full shrink-0">หมด</span>` : ''}
                     </div>
                     <p class="text-[11px] text-stone-500 line-clamp-1 mt-0.5">${item.desc || ''}</p>
@@ -942,7 +1013,7 @@
               </div>
             `).join('') : `
               <div class="bg-white rounded-2xl p-8 text-center border border-stone-200 text-xs text-stone-500">
-                ยังไม่มีเมนูอาหารในระบบครับ
+                ${state.selectedCategory === 'แนะนำ/ขายดี' ? 'ยังไม่ได้ตั้งเมนูแนะนำหรือเมนูขายดีครับ' : 'ยังไม่มีเมนูอาหารในหมวดนี้ครับ'}
               </div>
             `}
           </div>
@@ -1061,6 +1132,8 @@
 
       document.getElementById('optThumbContainer').innerHTML = renderMenuThumb(item);
       document.getElementById('optName').textContent = item.name;
+      const bestBadge = document.getElementById('optBestBadge');
+      if (bestBadge) bestBadge.classList.toggle('hidden', !item.bestSeller);
       document.getElementById('optBasePrice').textContent = `ราคาเริ่มต้น ${formatBath(item.price)}`;
       document.getElementById('optNote').value = '';
 
@@ -1382,7 +1455,7 @@
         { id: 'cooking', label: '🔥 กำลังทำ', count: cookingOrders.length },
         { id: 'ready', label: '🔔 พร้อมรับ', count: readyOrders.length },
         { id: 'picked_up', label: 'รับแล้ว', count: doneOrders.length },
-        { id: 'menu_mgmt', label: '🍽️ เมนู/เสริม', count: null }
+        { id: 'menu_mgmt', label: '🍽️ เมนู/หมวด/เสริม', count: null }
       ];
 
       let listToShow = [];
@@ -1484,11 +1557,53 @@
     function renderMenuAndAddonManager() {
       return `
         <div class="p-3.5 space-y-4">
+          <!-- Category Manager -->
+          <div class="bg-white rounded-2xl p-3.5 border border-stone-200 space-y-3">
+            <div>
+              <h3 class="font-bold text-sm text-stone-900">จัดการหมวดหมู่อาหาร (${state.categories.length})</h3>
+              <p class="text-[11px] text-stone-500">เพิ่ม แก้ไขชื่อ หรือลบหมวดหมู่อาหาร</p>
+            </div>
+
+            <div class="flex gap-2">
+              <input id="newCategoryName" type="text" placeholder="ชื่อหมวดหมู่ใหม่ เช่น ของหวาน"
+                class="flex-1 px-3 py-2 text-xs rounded-xl border border-stone-300" />
+              <button onclick="addCategoryItem()"
+                class="px-3.5 py-2 rounded-xl bg-stone-900 text-white text-xs font-bold shrink-0">
+                + เพิ่มหมวด
+              </button>
+            </div>
+
+            <div class="space-y-1.5">
+              ${state.categories.map(cat => {
+                const countInCat = state.menu.filter(m => m.category === cat).length;
+                return `
+                  <div class="flex items-center justify-between gap-2 bg-stone-50 border border-stone-200/80 rounded-xl px-3 py-2 text-xs">
+                    <div class="min-w-0">
+                      <span class="font-bold text-stone-800">${escapeHtml(cat)}</span>
+                      <span class="text-[10px] text-stone-400 ml-1">(${countInCat} เมนู)</span>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <button onclick="renameCategoryItem('${escapeAttr(cat)}')"
+                        class="px-2 py-1 rounded-lg text-[10px] font-bold bg-sky-100 text-sky-800">
+                        แก้ไขชื่อ
+                      </button>
+                      <button onclick="deleteCategoryItem('${escapeAttr(cat)}')"
+                        class="px-2 py-1 rounded-lg text-[10px] font-bold bg-rose-100 text-rose-700">
+                        ลบ
+                      </button>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
+          <!-- Menu & Best Seller Manager -->
           <div class="bg-white rounded-2xl p-3.5 border border-stone-200 space-y-3">
             <div class="flex items-center justify-between gap-2">
               <div>
-                <h3 class="font-bold text-sm text-stone-900">จัดการเมนู รูปภาพ และราคา (${state.menu.length})</h3>
-                <p class="text-[11px] text-stone-500">เพิ่มรูป แก้ไขราคา เปิด/ปิดขาย หรือลบเมนูได้ทันที</p>
+                <h3 class="font-bold text-sm text-stone-900">จัดการเมนู แนะนำ/ขายดี และราคา (${state.menu.length})</h3>
+                <p class="text-[11px] text-stone-500">ตั้งเมนูแนะนำ/ขายดี เลือกรูป แก้ไขราคา หรือลบเมนู</p>
               </div>
               <button onclick="openAddMenuModal()"
                 class="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shrink-0">
@@ -1498,17 +1613,26 @@
 
             <div class="space-y-2">
               ${state.menu.map(m => `
-                <div class="rounded-2xl p-3 border border-stone-200 bg-stone-50/60 flex items-center justify-between gap-2">
-                  <div class="flex items-center gap-2.5 min-w-0">
-                    ${renderMenuThumb(m, 'w-12 h-12 rounded-xl object-cover border border-stone-200 shrink-0', 'w-12 h-12 rounded-xl bg-amber-50 border border-amber-100 flex items-center justify-center text-2xl shrink-0')}
-                    <div class="min-w-0">
-                      <div class="font-bold text-xs text-stone-900 truncate">${m.name}</div>
-                      <div class="text-[11px] font-semibold text-amber-700">${formatBath(m.price)} <span class="text-stone-400 font-normal">• ${m.category}</span></div>
+                <div class="rounded-2xl p-3 border border-stone-200 bg-stone-50/60 space-y-2">
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                      ${renderMenuThumb(m, 'w-12 h-12 rounded-xl object-cover border border-stone-200 shrink-0', 'w-12 h-12 rounded-xl bg-amber-50 border border-amber-100 flex items-center justify-center text-2xl shrink-0')}
+                      <div class="min-w-0">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                          <span class="font-bold text-xs text-stone-900 truncate">${m.name}</span>
+                          ${m.bestSeller ? `<span class="text-[10px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full">🔥 ขายดี</span>` : ''}
+                        </div>
+                        <div class="text-[11px] font-semibold text-amber-700">${formatBath(m.price)} <span class="text-stone-400 font-normal">• ${m.category}</span></div>
+                      </div>
                     </div>
                   </div>
-                  <div class="flex items-center gap-1.5 shrink-0">
+                  <div class="flex items-center justify-end gap-1.5 flex-wrap">
+                    <button onclick="toggleBestSeller('${m.id}')"
+                      class="px-2 py-1 rounded-lg text-[10px] font-bold ${m.bestSeller ? 'bg-amber-600 text-white' : 'bg-amber-50 text-amber-800 border border-amber-200'}">
+                      ${m.bestSeller ? '★ ยกเลิกขายดี' : '☆ ตั้งเป็นขายดี'}
+                    </button>
                     <button onclick="toggleMenuAvailability('${m.id}')"
-                      class="px-2 py-1 rounded-lg text-[10px] font-bold ${m.available ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
+                      class="px-2 py-1 rounded-lg text-[10px] font-bold ${m.available ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-50 text-rose-700'}">
                       ${m.available ? 'พร้อมขาย' : 'ของหมด'}
                     </button>
                     <button onclick="openEditMenuModal('${m.id}')"
@@ -1525,6 +1649,7 @@
             </div>
           </div>
 
+          <!-- Addon Manager -->
           <div class="bg-white rounded-2xl p-3.5 border border-stone-200 space-y-3">
             <div>
               <h3 class="font-bold text-sm text-stone-900">จัดการของเสริม / ท็อปปิ้ง (${state.addons.length})</h3>
@@ -1560,13 +1685,92 @@
       `;
     }
 
+    function addCategoryItem() {
+      const input = document.getElementById('newCategoryName');
+      const name = String(input?.value || '').trim();
+      if (!name) {
+        showToast('กรุณากรอกชื่อหมวดหมู่ก่อนครับ');
+        return;
+      }
+      if (state.categories.includes(name)) {
+        showToast('มีหมวดหมู่นี้อยู่แล้วครับ');
+        return;
+      }
+      state.categories.push(name);
+      saveState();
+      showToast(`เพิ่มหมวดหมู่ "${name}" แล้วครับ`);
+      renderAll();
+    }
+
+    function renameCategoryItem(oldCat) {
+      const next = window.prompt('แก้ไขชื่อหมวดหมู่:', oldCat);
+      if (next === null) return;
+      const clean = next.trim();
+      if (!clean || clean === oldCat) return;
+      if (state.categories.includes(clean)) {
+        showToast('มีชื่อหมวดหมู่นี้อยู่แล้วครับ');
+        return;
+      }
+      state.categories = state.categories.map(c => c === oldCat ? clean : c);
+      state.menu = state.menu.map(m => m.category === oldCat ? { ...m, category: clean } : m);
+      if (state.selectedCategory === oldCat) {
+        state.selectedCategory = clean;
+      }
+      saveState();
+      showToast(`เปลี่ยนชื่อหมวดเป็น "${clean}" แล้วครับ`);
+      renderAll();
+    }
+
+    function deleteCategoryItem(cat) {
+      if (state.categories.length <= 1) {
+        showToast('ต้องมีหมวดหมู่อาหารอย่างน้อย 1 หมวดครับ');
+        return;
+      }
+      const fallbackCat = state.categories.find(c => c !== cat) || 'จานหลัก';
+      const countInCat = state.menu.filter(m => m.category === cat).length;
+      const msg = countInCat > 0
+        ? `หมวด "${cat}" มีอยู่ ${countInCat} เมนู หากลบจะย้ายไปหมวด "${fallbackCat}" ต้องการลบใช่หรือไม่?`
+        : `ต้องการลบหมวด "${cat}" ใช่หรือไม่?`;
+      if (!window.confirm(msg)) return;
+
+      state.categories = state.categories.filter(c => c !== cat);
+      state.menu = state.menu.map(m => m.category === cat ? { ...m, category: fallbackCat } : m);
+      if (state.selectedCategory === cat) {
+        state.selectedCategory = 'ทั้งหมด';
+      }
+      saveState();
+      showToast(`ลบหมวด "${cat}" แล้วครับ`);
+      renderAll();
+    }
+
+    function toggleBestSeller(menuId) {
+      const target = state.menu.find(m => m.id === menuId);
+      if (!target) return;
+      target.bestSeller = !target.bestSeller;
+      saveState();
+      renderAll();
+      showToast(target.bestSeller ? `ตั้ง "${target.name}" เป็นเมนูขายดี/แนะนำแล้ว` : `ยกเลิกสถานะขายดีของ "${target.name}" แล้ว`);
+    }
+
+    function populateCategorySelect(selectedVal) {
+      const select = document.getElementById('editMenuCategory');
+      if (!select) return;
+      const cats = normalizeCategories(state.categories, state.menu);
+      const chosen = cats.includes(selectedVal) ? selectedVal : cats[0];
+      select.innerHTML = cats.map(c => `<option value="${escapeAttr(c)}" ${c === chosen ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('');
+    }
+
     function openAddMenuModal() {
       document.getElementById('editMenuModalTitle').textContent = 'เพิ่มเมนูใหม่';
       document.getElementById('editMenuId').value = '';
       document.getElementById('editMenuEmoji').value = '🍛';
       document.getElementById('editMenuName').value = '';
       document.getElementById('editMenuPrice').value = '';
-      document.getElementById('editMenuCategory').value = state.selectedCategory !== 'ทั้งหมด' ? state.selectedCategory : 'จานหลัก';
+      const defaultCat = (state.selectedCategory !== 'ทั้งหมด' && state.selectedCategory !== 'แนะนำ/ขายดี')
+        ? state.selectedCategory
+        : state.categories[0] || 'จานหลัก';
+      populateCategorySelect(defaultCat);
+      document.getElementById('editMenuBestSeller').checked = state.selectedCategory === 'แนะนำ/ขายดี';
       document.getElementById('editMenuImageUrl').value = '';
       document.getElementById('editMenuImageFile').value = '';
       document.getElementById('editMenuDesc').value = '';
@@ -1582,7 +1786,8 @@
       document.getElementById('editMenuEmoji').value = m.emoji || '🍽️';
       document.getElementById('editMenuName').value = m.name;
       document.getElementById('editMenuPrice').value = m.price;
-      document.getElementById('editMenuCategory').value = m.category || 'จานหลัก';
+      populateCategorySelect(m.category || state.categories[0] || 'จานหลัก');
+      document.getElementById('editMenuBestSeller').checked = Boolean(m.bestSeller);
       document.getElementById('editMenuImageUrl').value = m.imageUrl || '';
       document.getElementById('editMenuImageFile').value = '';
       document.getElementById('editMenuDesc').value = m.desc || '';
@@ -1599,7 +1804,8 @@
       const emoji = document.getElementById('editMenuEmoji').value.trim() || '🍽️';
       const name = document.getElementById('editMenuName').value.trim();
       const price = Number(document.getElementById('editMenuPrice').value);
-      const category = document.getElementById('editMenuCategory').value.trim() || 'จานหลัก';
+      const category = document.getElementById('editMenuCategory').value.trim() || state.categories[0] || 'จานหลัก';
+      const bestSeller = Boolean(document.getElementById('editMenuBestSeller').checked);
       const imageUrl = document.getElementById('editMenuImageUrl').value.trim();
       const desc = document.getElementById('editMenuDesc').value.trim();
 
@@ -1612,8 +1818,12 @@
         return;
       }
 
+      if (!state.categories.includes(category)) {
+        state.categories.push(category);
+      }
+
       if (id) {
-        state.menu = state.menu.map(m => m.id === id ? { ...m, emoji, name, price, category, imageUrl, desc } : m);
+        state.menu = state.menu.map(m => m.id === id ? { ...m, emoji, name, price, category, bestSeller, imageUrl, desc } : m);
         showToast(`แก้ไขเมนู "${name}" แล้วครับ`);
       } else {
         state.menu.push({
@@ -1622,6 +1832,7 @@
           name,
           price,
           category,
+          bestSeller,
           imageUrl,
           desc,
           available: true
@@ -1730,6 +1941,26 @@
       const c = state.sheetConfig;
       return `
         <div class="p-3.5 space-y-3.5">
+          <!-- Shop Logo Uploader -->
+          <div class="bg-white rounded-2xl p-3.5 border border-stone-200 space-y-2.5">
+            <h2 class="font-bold text-sm text-stone-900">โลโก้ร้าน (เลือกจากมือถือได้เลย)</h2>
+            <div class="flex items-center gap-3">
+              <div class="w-16 h-16 rounded-full bg-amber-50 border border-stone-200 flex items-center justify-center overflow-hidden text-3xl shrink-0">
+                ${c.logoDataUrl
+                  ? `<img src="${escapeAttr(c.logoDataUrl)}" alt="โลโก้ร้าน" class="w-full h-full object-cover" />`
+                  : escapeHtml(SHOP_LOGO_EMOJI)}
+              </div>
+              <div class="flex-1 min-w-0 space-y-1.5">
+                <input id="cfgLogoFile" type="file" accept="image/*" onchange="handleShopLogoFile(event)"
+                  class="block w-full text-[11px] text-stone-600 file:mr-2 file:py-1.5 file:px-2.5 file:rounded-lg file:border-0 file:text-[11px] file:font-semibold file:bg-amber-100 file:text-amber-900" />
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[10px] text-stone-500">ระบบย่อขนาดรูปให้เหมาะกับมือถืออัตโนมัติ</span>
+                  ${c.logoDataUrl ? `<button type="button" onclick="clearShopLogo()" class="text-[11px] font-bold text-rose-600 shrink-0">ลบรูปโลโก้</button>` : ''}
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div class="bg-white rounded-2xl p-3.5 border border-stone-200 space-y-2.5">
             <div class="flex items-center justify-between">
               <h2 class="font-bold text-sm text-stone-900">บันทึกเข้า Google Sheets ผ่าน Google Form</h2>
@@ -1843,6 +2074,7 @@
 
     function saveSheetSettings() {
       state.sheetConfig = {
+        ...state.sheetConfig,
         shopName: document.getElementById('cfgShopName').value.trim() || 'ครัวบ้านสวน • สั่ง & รับคิว',
         promptpayId: document.getElementById('cfgPromptpay').value.trim() || '0812345678',
         formUrl: document.getElementById('cfgFormUrl').value.trim(),
