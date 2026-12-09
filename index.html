@@ -3,7 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>ระบบสั่งอาหารและรับคิวผ่านมือถือ</title>
+  <title>ครัวป่าแอนฟิลด์ • สั่งอาหารและรับคิวผ่านมือถือ</title>
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="ครัวป่าแอนฟิลด์" />
+  <meta property="og:description" content="สั่งอาหารล่วงหน้า รับเองที่จุดรับคิว เสร็จแล้วเรียกชื่อ" />
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@300;400;500;600;700&display=swap');
@@ -67,7 +70,7 @@
       </div>
 
       <div onclick="handleShopTitleTap()" class="pt-12 px-4 text-center cursor-pointer select-none">
-        <h1 id="shopTitleHeader" class="font-bold text-base text-stone-900 leading-snug">ครัวบ้านสวน • สั่ง & รับคิว</h1>
+        <h1 id="shopTitleHeader" class="font-bold text-base text-stone-900 leading-snug">ครัวป่าแอนฟิลด์</h1>
         <p id="shopSubtitleHeader" class="text-xs text-stone-500 mt-0.5">สั่งง่าย รับเองที่จุดรับคิว เสร็จแล้วเรียกชื่อ</p>
       </div>
     </header>
@@ -299,6 +302,7 @@
   </div>
 
   <script>
+    const DEFAULT_SHOP_NAME = 'ครัวป่าแอนฟิลด์';
     const DEFAULT_APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxycC4M3ZIHLZXiVNPZuTyTbJzTaQ0yxybgfKNeTg3TE2Hckn1vyHvTg39dokPKnUmk0g/exec';
     const SHOP_LOGO_EMOJI = '🍽️';
     const SHOP_BANNER_URL = '';
@@ -379,7 +383,7 @@
       if (remoteData.config) {
         state.cloudConfig = {
           ...state.cloudConfig,
-          shopName: remoteData.config.shopName || state.cloudConfig.shopName,
+          shopName: remoteData.config.shopName || state.cloudConfig.shopName || DEFAULT_SHOP_NAME,
           logoDataUrl: remoteData.config.logoDataUrl ?? state.cloudConfig.logoDataUrl,
           promptpayId: remoteData.config.promptpayId || state.cloudConfig.promptpayId
         };
@@ -698,7 +702,7 @@
             myOrderIds: Array.isArray(parsed.myOrderIds) ? parsed.myOrderIds : [],
             notifiedReadyIds: Array.isArray(parsed.notifiedReadyIds) ? parsed.notifiedReadyIds : [],
             cloudConfig: {
-              shopName: 'ครัวบ้านสวน • สั่ง & รับคิว',
+              shopName: DEFAULT_SHOP_NAME,
               logoDataUrl: '',
               promptpayId: '0812345678',
               appsScriptUrl: DEFAULT_APPS_SCRIPT_URL,
@@ -722,7 +726,7 @@
         myOrderIds: [],
         notifiedReadyIds: [],
         cloudConfig: {
-          shopName: 'ครัวบ้านสวน • สั่ง & รับคิว',
+          shopName: DEFAULT_SHOP_NAME,
           logoDataUrl: '',
           promptpayId: '0812345678',
           appsScriptUrl: DEFAULT_APPS_SCRIPT_URL
@@ -989,7 +993,9 @@
       }
 
       renderShopBranding();
-      document.getElementById('shopTitleHeader').textContent = state.cloudConfig.shopName || 'ครัวบ้านสวน • สั่ง & รับคิว';
+      const currentShopName = state.cloudConfig.shopName || DEFAULT_SHOP_NAME;
+      document.title = `${currentShopName} • สั่งอาหารและรับคิวผ่านมือถือ`;
+      document.getElementById('shopTitleHeader').textContent = currentShopName;
       document.getElementById('shopSubtitleHeader').textContent = staffUnlocked
         ? 'โหมดร้าน/ครัวเปิดอยู่ (แตะโลโก้หรือชื่อร้าน 5 ครั้งเพื่อซ่อน)'
         : 'สั่งง่าย รับเองที่จุดรับคิว เสร็จแล้วเรียกชื่อ';
@@ -2291,7 +2297,7 @@
 
     async function saveCloudSettings() {
       const nextUrl = document.getElementById('cfgAppsScriptUrl').value.trim();
-      const nextShopName = document.getElementById('cfgShopName').value.trim() || 'ครัวบ้านสวน • สั่ง & รับคิว';
+      const nextShopName = document.getElementById('cfgShopName').value.trim() || DEFAULT_SHOP_NAME;
       const nextPromptpay = document.getElementById('cfgPromptpay').value.trim() || '0812345678';
       const newPin = document.getElementById('cfgNewStaffPin').value.trim();
 
