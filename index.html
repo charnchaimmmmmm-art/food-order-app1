@@ -255,6 +255,40 @@
       </div>
     </div>
 
+    <!-- Receipt Options Modal (Tax ID / Address for business expense proof) -->
+    <div id="receiptTaxModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px] flex items-center justify-center p-4">
+      <div class="w-full max-w-sm bg-white rounded-3xl p-4 shadow-2xl space-y-3">
+        <div class="flex items-center justify-between border-b border-stone-100 pb-2.5">
+          <h3 class="font-bold text-sm text-stone-900">ข้อมูลผู้จ่ายเงินบนใบเสร็จรับเงิน</h3>
+          <button onclick="closeReceiptTaxModal()" class="w-8 h-8 rounded-full bg-stone-100 text-stone-600 flex items-center justify-center text-xs font-bold">✕</button>
+        </div>
+        <p class="text-[11px] text-stone-500 leading-relaxed">
+          กรอกเพิ่มเติมหากต้องการใช้เป็นหลักฐานค่าใช้จ่ายของกิจการ/บริษัท (เว้นว่างได้หากไม่ใช้)
+        </p>
+        <div class="space-y-2">
+          <div>
+            <label class="block text-[11px] font-bold text-stone-700 mb-1">ชื่อ-นามสกุล หรือชื่อบริษัท/ร้านค้า</label>
+            <input id="rcptBuyerName" type="text" lang="th"
+              class="w-full px-3 py-2 text-xs rounded-xl border border-stone-300" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-stone-700 mb-1">เลขประจำตัวผู้เสียภาษีอากร (ถ้ามี)</label>
+            <input id="rcptBuyerTaxId" type="text" inputmode="numeric" placeholder="เลข 13 หลัก (ไม่บังคับ)"
+              class="w-full px-3 py-2 text-xs rounded-xl border border-stone-300" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-bold text-stone-700 mb-1">ที่อยู่ผู้จ่ายเงิน (ถ้ามี)</label>
+            <textarea id="rcptBuyerAddress" rows="2" lang="th" placeholder="ที่อยู่สำหรับออกใบเสร็จ (ไม่บังคับ)"
+              class="w-full px-3 py-2 text-xs rounded-xl border border-stone-300"></textarea>
+          </div>
+        </div>
+        <div class="flex gap-2 pt-1">
+          <button type="button" onclick="closeReceiptTaxModal()" class="flex-1 py-2.5 rounded-xl bg-stone-100 text-stone-700 font-bold text-xs">ยกเลิก</button>
+          <button type="button" onclick="confirmGenerateReceiptFromModal()" class="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs">⬇️ ดาวน์โหลดใบเสร็จ</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Edit Menu Modal -->
     <div id="editMenuModal" class="hidden fixed inset-0 z-50 bg-black/55 backdrop-blur-[1px] flex items-center justify-center p-4">
       <div class="w-full max-w-md bg-white rounded-3xl p-4 shadow-2xl space-y-3 max-h-[90vh] overflow-y-auto">
@@ -357,6 +391,8 @@
 
   <script>
     const DEFAULT_SHOP_NAME = 'ครัวป่าแอนฟิลด์';
+    const DEFAULT_SHOP_TAX_ID = '';
+    const DEFAULT_SHOP_ADDRESS = '';
     const DEFAULT_APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxycC4M3ZIHLZXiVNPZuTyTbJzTaQ0yxybgfKNeTg3TE2Hckn1vyHvTg39dokPKnUmk0g/exec';
     const DEFAULT_QR_IMAGE_URL = '';
     const SHOP_LOGO_EMOJI = '🍽️';
@@ -387,6 +423,7 @@
     let isFlushingOutbox = false;
     let isComposingText = false;
     let activeQrBillData = null;
+    let pendingReceiptOrderId = null;
 
     let menuOptionOverrides = loadMenuOptionOverrides();
     let menuLimitOverrides = loadMenuLimitOverrides();
@@ -412,6 +449,11 @@
         return m ? m[1] : '';
       }
       return str;
+    }
+
+    function isOrderFoodFinished(order) {
+      if (!order || order.isLocalPending) return false;
+      return order.status === 'ready' || order.status === 'picked_up';
     }
 
     function loadShownQrBills() {
@@ -790,6 +832,8 @@
         state.cloudConfig = {
           ...state.cloudConfig,
           shopName: remoteData.config.shopName || state.cloudConfig.shopName || DEFAULT_SHOP_NAME,
+          shopTaxId: remoteData.config.shopTaxId !== undefined ? String(remoteData.config.shopTaxId || '').trim() : state.cloudConfig.shopTaxId,
+          shopAddress: remoteData.config.shopAddress !== undefined ? String(remoteData.config.shopAddress || '').trim() : state.cloudConfig.shopAddress,
           logoDataUrl: remoteData.config.logoDataUrl ?? state.cloudConfig.logoDataUrl,
           qrImageUrl: remoteData.config.qrImageUrl !== undefined ? String(remoteData.config.qrImageUrl || '').trim() : state.cloudConfig.qrImageUrl,
           promptpayId: remoteData.config.promptpayId !== undefined && String(remoteData.config.promptpayId).trim() !== ''
@@ -836,7 +880,6 @@
         const serverOrder = rawServerOrder.map(String).filter(Boolean);
         const localOrder = menuOrderOverride?.ids || [];
         const localOrderAge = menuOrderOverride?.updatedAt ? (Date.now() - Number(menuOrderOverride.updatedAt)) : Infinity;
-        const serverIds = normalizedList.map(x => String(x.id));
 
         const serverMatchesLocalOrder =
           localOrder.length > 0 &&
@@ -851,8 +894,6 @@
           state.menu = sortMenuByOrderIds(normalizedList, serverOrder);
         } else if (localOrder.length > 0) {
           state.menu = sortMenuByOrderIds(normalizedList, localOrder);
-        } else if (JSON.stringify(serverIds) !== JSON.stringify(prevById ? Array.from(prevById.keys()) : [])) {
-          state.menu = normalizedList;
         } else {
           state.menu = normalizedList;
         }
@@ -1046,7 +1087,8 @@
           !document.getElementById('optionModal')?.classList.contains('hidden') ||
           !document.getElementById('checkoutModal')?.classList.contains('hidden') ||
           !document.getElementById('editMenuModal')?.classList.contains('hidden') ||
-          !document.getElementById('qrBillModal')?.classList.contains('hidden');
+          !document.getElementById('qrBillModal')?.classList.contains('hidden') ||
+          !document.getElementById('receiptTaxModal')?.classList.contains('hidden');
         if (!modalOpen && activeMutations === 0) {
           syncFromCloud(true);
         }
@@ -1276,6 +1318,8 @@
             notifiedReadyIds: Array.isArray(parsed.notifiedReadyIds) ? parsed.notifiedReadyIds : [],
             cloudConfig: {
               shopName: DEFAULT_SHOP_NAME,
+              shopTaxId: DEFAULT_SHOP_TAX_ID,
+              shopAddress: DEFAULT_SHOP_ADDRESS,
               logoDataUrl: '',
               qrImageUrl: DEFAULT_QR_IMAGE_URL,
               promptpayId: '0812345678',
@@ -1305,6 +1349,8 @@
         notifiedReadyIds: [],
         cloudConfig: {
           shopName: DEFAULT_SHOP_NAME,
+          shopTaxId: DEFAULT_SHOP_TAX_ID,
+          shopAddress: DEFAULT_SHOP_ADDRESS,
           logoDataUrl: '',
           qrImageUrl: DEFAULT_QR_IMAGE_URL,
           promptpayId: '0812345678',
@@ -1541,147 +1587,247 @@
       }
       const link = document.createElement('a');
       link.href = dataUrl;
-      link.download = filename || 'bill.png';
+      link.download = filename || 'receipt.png';
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
       showToast(`ดาวน์โหลด "${link.download}" แล้วครับ`);
     }
 
-    function downloadOrderBill(orderId) {
+    function openReceiptModal(orderId) {
       const order = (state.orders || []).find(o => String(o.id) === String(orderId));
       if (!order) {
         showToast('ไม่พบข้อมูลบิลนี้ครับ');
         return;
       }
+      if (!isOrderFoodFinished(order)) {
+        showToast('จะดาวน์โหลดใบเสร็จได้เมื่ออาหารเสร็จแล้วครับ');
+        return;
+      }
+      pendingReceiptOrderId = String(order.id);
+      document.getElementById('rcptBuyerName').value = order.customerName || state.customerName || '';
+      document.getElementById('rcptBuyerTaxId').value = state.lastBuyerTaxId || '';
+      document.getElementById('rcptBuyerAddress').value = state.lastBuyerAddress || '';
+      document.getElementById('receiptTaxModal').classList.remove('hidden');
+    }
 
-      const shopName = state.cloudConfig?.shopName || DEFAULT_SHOP_NAME;
-      const queueLabel = order.isLocalPending ? 'กำลังออกคิว' : `#${order.queueNo || '-'}`;
-      const timeLabel = formatOrderTime(order.createdAt) || new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
-      const payLabel = order.payMethod === 'qr' ? 'PromptPay QR' : 'เงินสด';
-      const statusLabel = getStatusThai(order);
+    function closeReceiptTaxModal() {
+      document.getElementById('receiptTaxModal').classList.add('hidden');
+      pendingReceiptOrderId = null;
+    }
+
+    function confirmGenerateReceiptFromModal() {
+      const orderId = pendingReceiptOrderId;
+      if (!orderId) return;
+      const buyerName = String(document.getElementById('rcptBuyerName')?.value || '').trim();
+      const buyerTaxId = String(document.getElementById('rcptBuyerTaxId')?.value || '').trim();
+      const buyerAddress = String(document.getElementById('rcptBuyerAddress')?.value || '').trim();
+      state.lastBuyerTaxId = buyerTaxId;
+      state.lastBuyerAddress = buyerAddress;
+      saveState();
+      closeReceiptTaxModal();
+      generateReceiptImage(orderId, { buyerName, buyerTaxId, buyerAddress });
+    }
+
+    function drawWrappedLines(ctx, text, x, y, maxWidth, lineHeight) {
+      const str = String(text || '').trim();
+      if (!str) return y;
+      const paragraphs = str.split('\n');
+      let curY = y;
+      for (const para of paragraphs) {
+        const chars = Array.from(para);
+        let line = '';
+        for (const ch of chars) {
+          const testLine = line + ch;
+          if (ctx.measureText(testLine).width > maxWidth && line) {
+            ctx.fillText(line, x, curY);
+            line = ch;
+            curY += lineHeight;
+          } else {
+            line = testLine;
+          }
+        }
+        if (line) {
+          ctx.fillText(line, x, curY);
+          curY += lineHeight;
+        }
+      }
+      return curY;
+    }
+
+    function generateReceiptImage(orderId, buyerInfo = {}) {
+      const order = (state.orders || []).find(o => String(o.id) === String(orderId));
+      if (!order) {
+        showToast('ไม่พบข้อมูลบิลนี้ครับ');
+        return;
+      }
+      if (!isOrderFoodFinished(order)) {
+        showToast('จะดาวน์โหลดใบเสร็จได้เมื่ออาหารเสร็จแล้วครับ');
+        return;
+      }
+
+      const sellerName = String(state.cloudConfig?.shopName || DEFAULT_SHOP_NAME).trim();
+      const sellerTaxId = String(state.cloudConfig?.shopTaxId || '').trim();
+      const sellerAddress = String(state.cloudConfig?.shopAddress || '').trim();
+
+      const buyerName = String(buyerInfo.buyerName || order.customerName || '-').trim();
+      const buyerTaxId = String(buyerInfo.buyerTaxId || '').trim();
+      const buyerAddress = String(buyerInfo.buyerAddress || '').trim();
+
+      const docNo = String(order.queueNo || order.id || '001').replace(/[^a-zA-Z0-9_-]/g, '');
+      const dateStr = new Date().toLocaleDateString('th-TH', {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric'
+      });
+      const payMethodLabel = order.payMethod === 'qr' ? 'โอนเงิน / PromptPay QR' : 'เงินสด';
       const items = Array.isArray(order.items) ? order.items : [];
 
+      const width = 600;
+      const estimatedExtra = items.length * 46 + (sellerTaxId ? 20 : 0) + (sellerAddress ? 24 : 0) + (buyerTaxId ? 20 : 0) + (buyerAddress ? 24 : 0);
+      const height = Math.max(540, 420 + estimatedExtra);
+
       const canvas = document.createElement('canvas');
-      const width = 560;
-      const lineHeight = 24;
-      let estRows = 0;
-      items.forEach(it => {
-        estRows += 1;
-        const spicyText = it.spicy && it.spicy !== 'ไม่ระบุ' ? it.spicy : '';
-        const sub = [spicyText, ...(it.addons || []), it.note ? `หมายเหตุ: ${it.note}` : ''].filter(Boolean).join(' • ');
-        if (sub) estRows += 0.85;
-      });
-      const height = Math.max(420, 260 + Math.ceil(estRows) * lineHeight);
       canvas.width = width;
       canvas.height = height;
-
       const ctx = canvas.getContext('2d');
+
+      // Paper background
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, width, height);
 
-      // Header band
-      ctx.fillStyle = '#d97706';
-      ctx.fillRect(0, 0, width, 16);
+      // Top bar
+      ctx.fillStyle = '#b45309';
+      ctx.fillRect(0, 0, width, 12);
 
+      // Document Title
       ctx.fillStyle = '#1c1917';
-      ctx.font = 'bold 26px "Noto Sans Thai", sans-serif';
+      ctx.font = 'bold 28px "Noto Sans Thai", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(shopName, width / 2, 54);
-
-      ctx.fillStyle = '#78716c';
-      ctx.font = '14px "Noto Sans Thai", sans-serif';
-      ctx.fillText('ใบสรุปรายการสั่งอาหาร • รับเองที่จุดรับคิว', width / 2, 78);
-
-      // Meta box
-      ctx.fillStyle = '#fafaf9';
-      ctx.fillRect(28, 96, width - 56, 76);
-      ctx.strokeStyle = '#e7e5e4';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(28, 96, width - 56, 76);
-
-      ctx.textAlign = 'left';
-      ctx.fillStyle = '#1c1917';
-      ctx.font = 'bold 18px "Noto Sans Thai", sans-serif';
-      ctx.fillText(`คิว ${queueLabel}   •   คุณ ${order.customerName || '-'}`, 42, 124);
+      ctx.fillText('ใบเสร็จรับเงิน', width / 2, 52);
 
       ctx.fillStyle = '#57534e';
       ctx.font = '13px "Noto Sans Thai", sans-serif';
-      ctx.fillText(`เวลา: ${timeLabel}   |   ชำระ: ${payLabel}   |   ${statusLabel}`, 42, 152);
+      ctx.fillText(`เลขที่เอกสาร: ${docNo}   |   วันที่รับเงิน: ${dateStr}`, width / 2, 76);
 
-      // Items list
-      let y = 204;
-      ctx.font = 'bold 14px "Noto Sans Thai", sans-serif';
-      ctx.fillStyle = '#44403c';
-      ctx.fillText('รายการอาหาร', 32, y);
-      ctx.textAlign = 'right';
-      ctx.fillText('ราคา', width - 32, y);
-      y += 10;
+      let y = 102;
 
+      // Seller & Buyer Box
       ctx.strokeStyle = '#d6d3d1';
-      ctx.beginPath();
-      ctx.moveTo(32, y);
-      ctx.lineTo(width - 32, y);
-      ctx.stroke();
-      y += 24;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(28, y, width - 56, 152);
 
+      // Left: ผู้รับเงิน (ผู้ขาย)
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#b45309';
+      ctx.font = 'bold 13px "Noto Sans Thai", sans-serif';
+      ctx.fillText('ผู้รับเงิน (ผู้ขาย)', 42, y + 22);
+
+      ctx.fillStyle = '#1c1917';
+      ctx.font = 'bold 14px "Noto Sans Thai", sans-serif';
+      let sy = drawWrappedLines(ctx, sellerName, 42, y + 42, 240, 19);
+
+      ctx.fillStyle = '#57534e';
+      ctx.font = '12px "Noto Sans Thai", sans-serif';
+      if (sellerTaxId) {
+        sy = drawWrappedLines(ctx, `เลขประจำตัวผู้เสียภาษี: ${sellerTaxId}`, 42, sy, 240, 17);
+      }
+      if (sellerAddress) {
+        sy = drawWrappedLines(ctx, `ที่อยู่: ${sellerAddress}`, 42, sy, 240, 17);
+      }
+
+      // Divider line between seller and buyer
+      ctx.strokeStyle = '#e7e5e4';
+      ctx.beginPath();
+      ctx.moveTo(width / 2, y + 12);
+      ctx.lineTo(width / 2, y + 140);
+      ctx.stroke();
+
+      // Right: ผู้จ่ายเงิน (ลูกค้า)
+      const rx = width / 2 + 16;
+      const rw = width / 2 - 44;
+      ctx.fillStyle = '#b45309';
+      ctx.font = 'bold 13px "Noto Sans Thai", sans-serif';
+      ctx.fillText('ผู้จ่ายเงิน (ลูกค้า)', rx, y + 22);
+
+      ctx.fillStyle = '#1c1917';
+      ctx.font = 'bold 14px "Noto Sans Thai", sans-serif';
+      let by = drawWrappedLines(ctx, buyerName, rx, y + 42, rw, 19);
+
+      ctx.fillStyle = '#57534e';
+      ctx.font = '12px "Noto Sans Thai", sans-serif';
+      if (buyerTaxId) {
+        by = drawWrappedLines(ctx, `เลขผู้เสียภาษี: ${buyerTaxId}`, rx, by, rw, 17);
+      }
+      if (buyerAddress) {
+        by = drawWrappedLines(ctx, `ที่อยู่: ${buyerAddress}`, rx, by, rw, 17);
+      }
+
+      y += 174;
+
+      // Payment method line
+      ctx.fillStyle = '#292524';
+      ctx.font = 'bold 13px "Noto Sans Thai", sans-serif';
+      ctx.fillText(`ช่องทางการรับเงิน: ${payMethodLabel}`, 32, y);
+      y += 22;
+
+      // Table Header
+      ctx.fillStyle = '#f5f5f4';
+      ctx.fillRect(28, y - 14, width - 56, 28);
+      ctx.fillStyle = '#1c1917';
+      ctx.font = 'bold 13px "Noto Sans Thai", sans-serif';
+      ctx.fillText('รายการสินค้า / บริการ', 38, y + 4);
+      ctx.textAlign = 'right';
+      ctx.fillText('จำนวนเงิน', width - 38, y + 4);
+      y += 28;
+
+      // Items
       items.forEach(it => {
         const qty = Number(it.qty || 1);
         const unitPrice = Number(it.price || 0);
         const lineTotal = unitPrice * qty;
         const spicyText = it.spicy && it.spicy !== 'ไม่ระบุ' ? it.spicy : '';
-        const sub = [spicyText, ...(it.addons || []), it.note ? `หมายเหตุ: ${it.note}` : ''].filter(Boolean).join(' • ');
+        const detail = [spicyText, ...(it.addons || []), it.note ? `หมายเหตุ: ${it.note}` : ''].filter(Boolean).join(', ');
 
         ctx.textAlign = 'left';
         ctx.fillStyle = '#1c1917';
-        ctx.font = 'bold 15px "Noto Sans Thai", sans-serif';
-        const titleStr = `${it.name} x${qty}`;
-        ctx.fillText(titleStr, 32, y);
+        ctx.font = 'bold 14px "Noto Sans Thai", sans-serif';
+        ctx.fillText(`${it.name} x${qty}`, 38, y);
 
         ctx.textAlign = 'right';
-        ctx.fillStyle = '#b45309';
-        ctx.font = 'bold 15px "Noto Sans Thai", sans-serif';
-        ctx.fillText(formatBath(lineTotal), width - 32, y);
+        ctx.fillStyle = '#1c1917';
+        ctx.font = 'bold 14px "Noto Sans Thai", sans-serif';
+        ctx.fillText(formatBath(lineTotal), width - 38, y);
 
         y += 18;
-        if (qty > 1 && unitPrice > 0) {
+        if (detail) {
           ctx.textAlign = 'left';
           ctx.fillStyle = '#78716c';
-          ctx.font = '12px "Noto Sans Thai", sans-serif';
-          ctx.fillText(`(${formatBath(unitPrice)} / ที่)`, 44, y);
-          y += 16;
+          ctx.font = '11px "Noto Sans Thai", sans-serif';
+          y = drawWrappedLines(ctx, detail, 48, y, width - 160, 15);
         }
-        if (sub) {
-          ctx.textAlign = 'left';
-          ctx.fillStyle = '#78716c';
-          ctx.font = '12px "Noto Sans Thai", sans-serif';
-          ctx.fillText(sub.slice(0, 62), 44, y);
-          y += 18;
-        }
-        y += 6;
+        y += 8;
       });
 
       // Total line
-      y += 4;
-      ctx.strokeStyle = '#d6d3d1';
+      ctx.strokeStyle = '#a8a29e';
       ctx.beginPath();
-      ctx.moveTo(32, y);
-      ctx.lineTo(width - 32, y);
+      ctx.moveTo(28, y);
+      ctx.lineTo(width - 28, y);
       ctx.stroke();
       y += 28;
 
       ctx.textAlign = 'left';
       ctx.fillStyle = '#1c1917';
-      ctx.font = 'bold 18px "Noto Sans Thai", sans-serif';
-      ctx.fillText('ยอดรวมทั้งหมด', 32, y);
+      ctx.font = 'bold 16px "Noto Sans Thai", sans-serif';
+      ctx.fillText('ยอดรวมที่รับชำระ', 38, y);
 
       ctx.textAlign = 'right';
       ctx.fillStyle = '#b45309';
-      ctx.font = 'bold 22px "Noto Sans Thai", sans-serif';
-      ctx.fillText(formatBath(order.total), width - 32, y);
+      ctx.font = 'bold 20px "Noto Sans Thai", sans-serif';
+      ctx.fillText(formatBath(order.total), width - 38, y);
 
-      const safeQueue = String(order.queueNo || order.id || 'bill').replace(/[^a-zA-Z0-9_-]/g, '');
-      triggerDownloadDataUrl(canvas.toDataURL('image/png'), `บิล-${safeQueue}.png`);
+      triggerDownloadDataUrl(canvas.toDataURL('image/png'), `ใบเสร็จรับเงิน-${docNo}.png`);
     }
 
     function openSingleQrBillModal(billInfo) {
@@ -2026,6 +2172,7 @@
             const isWaitingPay = isQrBill && (o.status === 'pending_payment' || (o.isLocalPending && o.payStatus !== 'paid'));
             const isCashWait = !o.isLocalPending && o.status === 'pending_cash';
             const isReady = !o.isLocalPending && o.status === 'ready';
+            const canDownloadReceipt = isOrderFoodFinished(o);
             const stepIdx = (isWaitingPay || isCashWait || o.isLocalPending) ? 1 : o.status === 'cooking' ? 2 : o.status === 'ready' ? 3 : 4;
             const displayTime = formatOrderTime(o.createdAt);
 
@@ -2097,11 +2244,21 @@
                   }).join('')}
                 </div>
 
-                <div class="flex justify-end pt-0.5">
-                  <button type="button" onclick="downloadOrderBill('${escapeAttr(o.id)}')"
-                    class="px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold flex items-center gap-1 transition">
-                    <span>⬇️</span><span>ดาวน์โหลดบิล</span>
-                  </button>
+                <div class="flex items-center justify-between gap-2 pt-0.5">
+                  <span class="text-[11px] text-stone-400">
+                    ${canDownloadReceipt ? 'พร้อมออกใบเสร็จรับเงิน' : '🔒 โหลดใบเสร็จได้เมื่ออาหารเสร็จแล้ว'}
+                  </span>
+                  ${canDownloadReceipt ? `
+                    <button type="button" onclick="openReceiptModal('${escapeAttr(o.id)}')"
+                      class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 transition shadow-xs">
+                      <span>⬇️</span><span>ดาวน์โหลดใบเสร็จ</span>
+                    </button>
+                  ` : `
+                    <button type="button" disabled
+                      class="px-3 py-1.5 rounded-xl bg-stone-100 text-stone-400 text-xs font-bold flex items-center gap-1 cursor-not-allowed">
+                      <span>🔒</span><span>รออาหารเสร็จ</span>
+                    </button>
+                  `}
                 </div>
               </div>
             `;
@@ -3438,7 +3595,7 @@
               </span>
             </div>
             <p class="text-[11px] text-stone-600 leading-relaxed">
-              กำหนดลิงก์เชื่อมต่อระบบหลังบ้านของร้าน เพื่อให้เมนู ราคา หมวดหมู่ ของเสริม โลโก้ และคิวออเดอร์อยู่ที่ศูนย์กลางเดียวกันทุกเครื่อง
+              กำหนดลิงก์เชื่อมต่อระบบหลังบ้าน ข้อมูลผู้รับเงินบนใบเสร็จ และช่องทางชำระเงิน
             </p>
 
             <div class="space-y-2 pt-1">
@@ -3450,8 +3607,22 @@
               </div>
 
               <div>
-                <label class="block text-[11px] font-bold text-stone-700 mb-1">ชื่อร้าน</label>
+                <label class="block text-[11px] font-bold text-stone-700 mb-1">ชื่อผู้รับเงิน / ชื่อร้าน</label>
                 <input id="cfgShopName" type="text" lang="th" value="${escapeAttr(c.shopName)}"
+                  class="w-full px-3 py-2 text-xs rounded-xl border border-stone-300" />
+              </div>
+
+              <div>
+                <label class="block text-[11px] font-bold text-stone-700 mb-1">เลขประจำตัวผู้เสียภาษีอากร 13 หลัก (ผู้รับเงิน • ถ้ามี)</label>
+                <input id="cfgShopTaxId" type="text" inputmode="numeric" value="${escapeAttr(c.shopTaxId || '')}"
+                  placeholder="เช่น 0105560000000"
+                  class="w-full px-3 py-2 text-xs rounded-xl border border-stone-300" />
+              </div>
+
+              <div>
+                <label class="block text-[11px] font-bold text-stone-700 mb-1">ที่อยู่ผู้รับเงิน / ที่อยู่ร้าน (ถ้ามี)</label>
+                <input id="cfgShopAddress" type="text" lang="th" value="${escapeAttr(c.shopAddress || '')}"
+                  placeholder="ที่อยู่สำหรับระบุบนใบเสร็จรับเงิน"
                   class="w-full px-3 py-2 text-xs rounded-xl border border-stone-300" />
               </div>
 
@@ -3575,6 +3746,8 @@
     async function saveCloudSettings() {
       const nextUrl = document.getElementById('cfgAppsScriptUrl').value.trim();
       const nextShopName = document.getElementById('cfgShopName').value.trim() || DEFAULT_SHOP_NAME;
+      const nextShopTaxId = String(document.getElementById('cfgShopTaxId')?.value || '').trim();
+      const nextShopAddress = String(document.getElementById('cfgShopAddress')?.value || '').trim();
       const rawPromptpay = String(document.getElementById('cfgPromptpay').value || '').trim();
       const nextPromptpay = rawPromptpay.replace(/\s+/g, '') || '0812345678';
       const nextQrImageUrl = String(document.getElementById('cfgQrImageUrl')?.value || '').trim();
@@ -3583,13 +3756,22 @@
       state.cloudConfig = {
         ...state.cloudConfig,
         appsScriptUrl: nextUrl,
+        shopName: nextShopName,
+        shopTaxId: nextShopTaxId,
+        shopAddress: nextShopAddress,
         promptpayId: nextPromptpay,
         qrImageUrl: nextQrImageUrl
       };
       saveState();
 
       if (nextUrl) {
-        const cfgPayload = { shopName: nextShopName, promptpayId: nextPromptpay, qrImageUrl: nextQrImageUrl };
+        const cfgPayload = {
+          shopName: nextShopName,
+          shopTaxId: nextShopTaxId,
+          shopAddress: nextShopAddress,
+          promptpayId: nextPromptpay,
+          qrImageUrl: nextQrImageUrl
+        };
         if (newPin) cfgPayload.staffPin = newPin;
 
         const res = await sendCommandToServer({
