@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ระบบสั่งอาหารและ POS</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     body { font-family: Prompt, sans-serif; background:#f8fafc; color:#0f172a; }
@@ -29,7 +30,7 @@
   <header id="staffHeaderBar" class="hidden bg-white border-b border-slate-200 sticky top-0 z-40 shadow-sm no-print">
     <div class="max-w-7xl mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2">
-        <div id="staffHeaderLogo" class="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center text-lg">🍽️</div>
+        <div id="staffHeaderLogo" class="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center text-lg overflow-hidden">🍽️</div>
         <div>
           <div id="staffHeaderTitle" class="text-sm font-bold">ร้านอาหาร</div>
           <div id="staffRoleBadge" class="text-[11px] text-emerald-700">โหมดร้าน</div>
@@ -131,6 +132,10 @@ function toast(message, type='info') {
   box.appendChild(el);
   setTimeout(() => el.remove(), 3000);
 }
+function isModalOpen() {
+  const modal = document.getElementById('modalRoot');
+  return Boolean(modal && !modal.classList.contains('hidden'));
+}
 function openModal(html) {
   const modal = document.getElementById('modalRoot');
   modal.innerHTML = html;
@@ -189,7 +194,7 @@ async function loadData(forceRender=false) {
     }
     if (json?.ok && json.data) {
       applyData(json.data);
-      if (forceRender) render();
+      if (forceRender && !isModalOpen()) render();
     }
   } catch (_) {
     if (forceRender) toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาตรวจ URL', 'error');
@@ -224,7 +229,7 @@ async function verifyPin() {
     sessionStorage.setItem(STORAGE.unlocked, '1');
     activeTab = 'staff';
     localStorage.setItem(STORAGE.tab, activeTab);
-    await loadData(true);
+    await loadData(false);
     render();
     toast('เข้าสู่โหมดร้านแล้ว', 'success');
   } catch (error) {
@@ -550,31 +555,74 @@ function promptPayPayload(rawId, amount) {
     '5802TH6304';
   return body + crc16(body);
 }
+function renderFallbackQrImage(canvas, fallbackImgUrl) {
+  if (!canvas || !fallbackImgUrl) return;
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  };
+  img.src = fallbackImgUrl;
+}
+function drawQrToCanvas(canvasId, payload, fallbackImgUrl) {
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  if (payload && window.QRCode && typeof window.QRCode.toCanvas === 'function') {
+    window.QRCode.toCanvas(canvas, payload, {
+      width: 192,
+      margin: 2,
+      errorCorrectionLevel: 'M'
+    }, err => {
+      if (!err) return;
+      renderFallbackQrImage(canvas, fallbackImgUrl);
+    });
+    return;
+  }
+
+  renderFallbackQrImage(canvas, fallbackImgUrl);
+}
 function openQr(order) {
   if (!order) return;
-  activeQrPaymentModal = { id:order.id, expires:Date.now() + 5*60*1000 };
+  const createdMs = Number(order.updatedAtMs || Date.now());
+  const expiresAt = createdMs + 5 * 60 * 1000;
+  activeQrPaymentModal = { id:order.id, expires:Math.max(Date.now() + 5000, expiresAt) };
+
   const amount = Math.round(Number(order.total || 0));
   const promptpay = state.config.promptpayId || '';
   const payload = promptPayPayload(promptpay, amount);
-  const qr = payload
-    ? `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(payload)}`
-    : (state.config.qrImageUrl || '');
+  const hasQrSource = Boolean(payload || state.config.qrImageUrl);
 
-  openModal(`<div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4 text-center">
-    <div class="flex justify-between"><b>ชำระเงินคิว ${esc(order.queueNo)}</b><button data-act="close-qr">✕</button></div>
-    <div class="text-2xl font-bold text-emerald-700">฿${money(amount)}</div>
-    <div id="qrCountdown" class="text-xs text-amber-700">เวลาชำระ 05:00</div>
-    <div class="w-48 h-48 mx-auto border rounded-xl flex items-center justify-center overflow-hidden">
-      ${qr ? `<img src="${esc(qr)}" alt="QR ชำระเงิน" class="w-full h-full object-contain">` : '<span class="text-xs">กรุณาติดต่อพนักงาน</span>'}
+  openModal(`<div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-3 text-center">
+    <div class="flex justify-between items-center">
+      <b>ชำระเงินคิว ${esc(order.queueNo)}</b>
+      <button data-act="close-qr" class="px-2 py-1 text-slate-500">✕</button>
     </div>
-    ${promptpay ? `<div class="text-xs">พร้อมเพย์: ${esc(promptpay)}</div>` : ''}
-    <div class="flex gap-2 justify-center">
+    <div class="text-2xl font-bold text-emerald-700">฿${money(amount)}</div>
+    <div id="qrCountdown" class="text-xs font-medium text-amber-700">เวลาชำระ 05:00</div>
+    <div class="w-48 h-48 mx-auto border rounded-xl flex items-center justify-center overflow-hidden bg-white">
+      ${hasQrSource
+        ? `<canvas id="qrCanvasEl" width="192" height="192" class="w-48 h-48"></canvas>`
+        : '<span class="text-xs text-slate-500">กรุณาติดต่อพนักงาน</span>'}
+    </div>
+    <p class="text-[11px] text-slate-500">สแกนแล้วแอปจะขึ้นยอดเงินให้อัตโนมัติ ทางร้านเริ่มปรุงหลังยืนยันยอดครับ</p>
+    ${promptpay ? `<div class="text-xs text-slate-600">พร้อมเพย์: ${esc(promptpay)}</div>` : ''}
+    <div class="flex gap-2 justify-center flex-wrap">
       ${promptpay ? `<button data-act="copy" data-value="${esc(promptpay)}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกพร้อมเพย์</button>` : ''}
       <button data-act="copy" data-value="${amount}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกยอด</button>
+      ${hasQrSource ? `<button data-act="reload-qr" class="px-3 py-1 bg-amber-50 border border-amber-200 text-amber-800 rounded text-xs">วาด QR ใหม่</button>` : ''}
     </div>
-    <button data-act="check-payment" data-id="${esc(order.id)}" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm">ตรวจสอบการชำระเงิน</button>
+    <button data-act="check-payment" data-id="${esc(order.id)}" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold">ตรวจสอบการชำระเงิน</button>
     <button data-act="close-qr" class="w-full py-2 rounded-xl bg-slate-100 text-sm">ปิด</button>
   </div>`);
+
+  if (hasQrSource) {
+    drawQrToCanvas('qrCanvasEl', payload, state.config.qrImageUrl || '');
+  }
 }
 async function checkPayment(orderId) {
   const snap = getSnapshot(orderId);
@@ -838,7 +886,8 @@ async function submitPos(payMethod) {
     posCart = [];
     posDiscount = 0;
     toast(`เปิดบิล POS คิว ${result.order?.queueNo || ''} แล้ว`, 'success');
-    await loadData(true);
+    await loadData(false);
+    render();
     if (result.order?.id) openReceipt(result.order.id);
   } catch (error) { toast(error.message, 'error'); }
 }
@@ -1013,6 +1062,15 @@ document.addEventListener('click', async event => {
       const order = state.orders.find(o=>o.id===id) || getSnapshot(id);
       return openQr(order);
     }
+    if (action === 'reload-qr') {
+      const currentId = activeQrPaymentModal?.id;
+      const order = state.orders.find(o=>o.id===currentId) || getSnapshot(currentId);
+      const amount = Math.round(Number(order?.total || 0));
+      const payload = promptPayPayload(state.config.promptpayId || '', amount);
+      drawQrToCanvas('qrCanvasEl', payload, state.config.qrImageUrl || '');
+      toast('วาด QR ใหม่แล้ว', 'info');
+      return;
+    }
     if (action === 'copy') {
       try { await navigator.clipboard.writeText(button.dataset.value || ''); toast('คัดลอกแล้ว','success'); }
       catch (_) { toast('คัดลอกไม่สำเร็จ','warn'); }
@@ -1081,9 +1139,15 @@ document.addEventListener('click', async event => {
       closeModal();
       if (result.order) {
         saveSnapshot(result.order);
-        await loadData(true);
-        if (pay==='qr') openQr(result.order);
-        else { toast(`รับออเดอร์แล้ว คิว ${result.order.queueNo}`,'success'); openReceipt(result.order.id); }
+        if (pay==='qr') {
+          openQr(result.order);
+          loadData(false);
+        } else {
+          await loadData(false);
+          render();
+          toast(`รับออเดอร์แล้ว คิว ${result.order.queueNo}`,'success');
+          openReceipt(result.order.id);
+        }
       }
       return;
     }
