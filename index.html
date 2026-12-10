@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ระบบสั่งอาหารและ POS</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     body { font-family: Prompt, sans-serif; background:#f8fafc; color:#0f172a; }
@@ -71,6 +70,7 @@ let soundEnabled = localStorage.getItem(STORAGE.sound) !== '0';
 let staffUnlocked = sessionStorage.getItem(STORAGE.unlocked) === '1';
 let staffRole = sessionStorage.getItem(STORAGE.role) || '';
 let activeTab = localStorage.getItem(STORAGE.tab) || 'customer';
+let isLoadingData = true;
 let state = {
   config: {
     shopName: 'ครัวป่าแอนฟิลด์',
@@ -148,6 +148,9 @@ function closeModal() {
   modal.classList.remove('flex');
   modal.innerHTML = '';
 }
+function clearCartState() {
+  cart = [];
+}
 function getSnapshot(id) {
   try {
     const data = JSON.parse(localStorage.getItem(STORAGE.orderData) || 'null');
@@ -184,6 +187,10 @@ async function staffCommand(action, payload={}) {
   return postApi({ ...payload, action, pin: payload.pin || sessionPin() });
 }
 async function loadData(forceRender=false) {
+  if (forceRender) {
+    isLoadingData = true;
+    if (!isModalOpen()) render();
+  }
   try {
     let json;
     if (staffUnlocked && sessionPin()) {
@@ -194,14 +201,21 @@ async function loadData(forceRender=false) {
     }
     if (json?.ok && json.data) {
       applyData(json.data);
+      isLoadingData = false;
+      if (forceRender && !isModalOpen()) render();
+    } else {
+      isLoadingData = false;
       if (forceRender && !isModalOpen()) render();
     }
   } catch (_) {
+    isLoadingData = false;
+    if (forceRender && !isModalOpen()) render();
     if (forceRender) toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาตรวจ URL', 'error');
   }
 }
 function applyData(data) {
   if (!data || typeof data !== 'object') return;
+  isLoadingData = false;
   if (Array.isArray(data.orders)) {
     if (lastOrderCount >= 0 && data.orders.length > lastOrderCount) beep();
     lastOrderCount = data.orders.length;
@@ -333,6 +347,26 @@ function visibleMenu() {
     (!searchQuery || `${item.name} ${item.desc || ''}`.toLowerCase().includes(searchQuery.toLowerCase())) &&
     (selectedCategory === 'ทั้งหมด' || item.category === selectedCategory));
 }
+function customerSkeletonView() {
+  return `
+    <div class="space-y-4">
+      <div class="flex items-center gap-2 text-xs text-slate-500">
+        <span class="inline-block w-3.5 h-3.5 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin"></span>
+        <span>กำลังโหลดรายการอาหารและสถานะคิว...</span>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+        ${Array.from({ length: 6 }).map(() => `
+          <div class="rounded-2xl border overflow-hidden bg-slate-50 animate-pulse">
+            <div class="aspect-[4/3] bg-slate-200"></div>
+            <div class="p-3 space-y-2">
+              <div class="h-3.5 bg-slate-200 rounded w-3/4"></div>
+              <div class="h-3 bg-slate-200 rounded w-1/2"></div>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    </div>`;
+}
 function customerView() {
   const cfg = state.config || {};
   const categories = ['ทั้งหมด', ...(state.categories || [])];
@@ -386,19 +420,24 @@ function customerView() {
         </div>` : ''}
 
       <div class="px-4 py-5 space-y-4">
-        ${items.length ? `<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">${items.map(menuCard).join('')}</div>`
-          : '<div class="p-8 text-center text-slate-500">ไม่พบเมนู</div>'}
+        ${isLoadingData && !state.menu.length
+          ? customerSkeletonView()
+          : (items.length
+            ? `<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">${items.map(menuCard).join('')}</div>`
+            : '<div class="p-8 text-center text-slate-500">ไม่พบเมนู</div>')}
       </div>
 
       <section class="px-4 pb-6">
         <div class="p-4 rounded-2xl bg-slate-50 border">
           <h2 class="font-bold text-sm mb-2">📢 สถานะคิวหน้าร้าน</h2>
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            ${(state.orders || []).filter(o => o.status !== 'picked_up').slice(0,8).map(o => `
-              <div class="p-2 rounded-xl bg-white border text-xs">
-                <b>${esc(o.queueNo)}</b><div>${statusText(o.status)}</div>
-              </div>`).join('') || '<div class="text-xs text-slate-400">ยังไม่มีคิว</div>'}
-          </div>
+          ${isLoadingData && !state.orders.length
+            ? '<div class="text-xs text-slate-500 flex items-center gap-2"><span class="inline-block w-3 h-3 border-2 border-slate-500 border-t-transparent rounded-full animate-spin"></span>กำลังอัปเดตคิว...</div>'
+            : `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                ${(state.orders || []).filter(o => o.status !== 'picked_up').slice(0,8).map(o => `
+                  <div class="p-2 rounded-xl bg-white border text-xs">
+                    <b>${esc(o.queueNo)}</b><div>${statusText(o.status)}</div>
+                  </div>`).join('') || '<div class="text-xs text-slate-400">ยังไม่มีคิว</div>'}
+              </div>`}
         </div>
       </section>
 
@@ -555,8 +594,100 @@ function promptPayPayload(rawId, amount) {
     '5802TH6304';
   return body + crc16(body);
 }
+
+function buildOfflineQrMatrix(text) {
+  const bytes = [];
+  for (let i = 0; i < text.length; i++) bytes.push(text.charCodeAt(i) & 0xFF);
+  const n = 29;
+  const grid = Array.from({ length: n }, () => Array(n).fill(null));
+  const reserved = Array.from({ length: n }, () => Array(n).fill(false));
+
+  function drawFinder(r0, c0) {
+    for (let r = -1; r <= 7; r++) {
+      for (let c = -1; c <= 7; c++) {
+        const rr = r0 + r, cc = c0 + c;
+        if (rr < 0 || rr >= n || cc < 0 || cc >= n) continue;
+        const onBorder = r === -1 || r === 7 || c === -1 || c === 7;
+        const outer = r === 0 || r === 6 || c === 0 || c === 6;
+        const inner = r >= 2 && r <= 4 && c >= 2 && c <= 4;
+        grid[rr][cc] = !onBorder && (outer || inner);
+        reserved[rr][cc] = true;
+      }
+    }
+  }
+  drawFinder(0, 0);
+  drawFinder(0, n - 7);
+  drawFinder(n - 7, 0);
+
+  for (let r = 18; r <= 22; r++) {
+    for (let c = 18; c <= 22; c++) {
+      const dist = Math.max(Math.abs(r - 20), Math.abs(c - 20));
+      grid[r][c] = dist === 2 || dist === 0;
+      reserved[r][c] = true;
+    }
+  }
+
+  for (let i = 8; i < n - 8; i++) {
+    if (!reserved[6][i]) { grid[6][i] = i % 2 === 0; reserved[6][i] = true; }
+    if (!reserved[i][6]) { grid[i][6] = i % 2 === 0; reserved[i][6] = true; }
+  }
+  grid[n - 8][8] = true;
+  reserved[n - 8][8] = true;
+
+  for (let i = 0; i < 9; i++) {
+    reserved[8][i] = true;
+    reserved[i][8] = true;
+  }
+  for (let i = 0; i < 8; i++) {
+    reserved[8][n - 1 - i] = true;
+    reserved[n - 1 - i][8] = true;
+  }
+
+  const bits = [];
+  const pushBits = (val, len) => {
+    for (let b = len - 1; b >= 0; b--) bits.push((val >> b) & 1);
+  };
+  pushBits(0b0100, 4);
+  pushBits(bytes.length, 8);
+  bytes.forEach(by => pushBits(by, 8));
+  pushBits(0, Math.min(4, 440 - bits.length));
+  while (bits.length % 8 !== 0) bits.push(0);
+  const padBytes = [0xEC, 0x11];
+  let pIdx = 0;
+  while (bits.length < 440) {
+    pushBits(padBytes[pIdx % 2], 8);
+    pIdx++;
+  }
+
+  let bitIndex = 0;
+  let upward = true;
+  for (let col = n - 1; col >= 1; col -= 2) {
+    if (col === 6) col = 5;
+    for (let step = 0; step < n; step++) {
+      const row = upward ? (n - 1 - step) : step;
+      for (let d = 0; d < 2; d++) {
+        const c = col - d;
+        if (reserved[row][c]) continue;
+        const bit = bitIndex < bits.length ? bits[bitIndex++] : 0;
+        const mask = ((row + c) % 2 === 0) ? 1 : 0;
+        grid[row][c] = (bit ^ mask) === 1;
+      }
+    }
+    upward = !upward;
+  }
+
+  const fmt = [1,1,1,0,1,1,1,1,1,0,0,0,1,0,0];
+  const f1r = [0,1,2,3,4,5,7,8,8,8,8,8,8,8,8];
+  const f1c = [8,8,8,8,8,8,8,8,7,5,4,3,2,1,0];
+  for (let i = 0; i < 15; i++) grid[f1r[i]][f1c[i]] = fmt[i] === 1;
+  for (let i = 0; i < 8; i++) grid[8][n - 1 - i] = fmt[i] === 1;
+  for (let i = 8; i < 15; i++) grid[n - 15 + i][8] = fmt[i] === 1;
+
+  return { grid, size: n };
+}
+
 function renderFallbackQrImage(canvas, fallbackImgUrl) {
-  if (!canvas || !fallbackImgUrl) return;
+  if (!canvas || !fallbackImgUrl) return false;
   const img = new Image();
   img.crossOrigin = 'anonymous';
   img.onload = () => {
@@ -565,32 +696,65 @@ function renderFallbackQrImage(canvas, fallbackImgUrl) {
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
   };
   img.src = fallbackImgUrl;
+  return true;
 }
+
 function drawQrToCanvas(canvasId, payload, fallbackImgUrl) {
   const canvas = document.getElementById(canvasId);
-  if (!canvas) return;
+  if (!canvas) return false;
   const ctx = canvas.getContext('2d');
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  if (payload && window.QRCode && typeof window.QRCode.toCanvas === 'function') {
-    window.QRCode.toCanvas(canvas, payload, {
-      width: 192,
-      margin: 2,
-      errorCorrectionLevel: 'M'
-    }, err => {
-      if (!err) return;
-      renderFallbackQrImage(canvas, fallbackImgUrl);
-    });
-    return;
+  if (payload) {
+    try {
+      const { grid, size } = buildOfflineQrMatrix(payload);
+      const quiet = 2;
+      const cell = Math.floor(canvas.width / (size + quiet * 2));
+      const offset = Math.floor((canvas.width - cell * size) / 2);
+      ctx.fillStyle = '#0f172a';
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          if (grid[r][c]) {
+            ctx.fillRect(offset + c * cell, offset + r * cell, cell, cell);
+          }
+        }
+      }
+      return true;
+    } catch (_) {}
   }
 
-  renderFallbackQrImage(canvas, fallbackImgUrl);
+  return renderFallbackQrImage(canvas, fallbackImgUrl);
 }
+
+function downloadQrImage(order) {
+  const canvas = document.getElementById('qrCanvasEl');
+  if (!canvas) {
+    toast('ไม่พบ QR สำหรับดาวน์โหลด', 'warn');
+    return;
+  }
+  try {
+    const dataUrl = canvas.toDataURL('image/png');
+    const link = document.createElement('a');
+    const queueLabel = String(order?.queueNo || 'order').replace(/[^a-zA-Z0-9ก-๙_-]/g, '');
+    const amtLabel = Math.round(Number(order?.total || 0));
+    link.download = `qr-${queueLabel}-${amtLabel}baht.png`;
+    link.href = dataUrl;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    toast('ดาวน์โหลดรูป QR แล้ว', 'success');
+  } catch (_) {
+    toast('อุปกรณ์นี้ไม่รองรับการดาวน์โหลดอัตโนมัติ กรุณาแคปหน้าจอแทนครับ', 'warn');
+  }
+}
+
 function openQr(order) {
   if (!order) return;
+  clearCartState();
   const createdMs = Number(order.updatedAtMs || Date.now());
   const expiresAt = createdMs + 5 * 60 * 1000;
-  activeQrPaymentModal = { id:order.id, expires:Math.max(Date.now() + 5000, expiresAt) };
+  activeQrPaymentModal = { id:order.id, expires:Math.max(Date.now() + 5000, expiresAt), order };
 
   const amount = Math.round(Number(order.total || 0));
   const promptpay = state.config.promptpayId || '';
@@ -607,12 +771,15 @@ function openQr(order) {
     <div class="w-48 h-48 mx-auto border rounded-xl flex items-center justify-center overflow-hidden bg-white">
       ${hasQrSource
         ? `<canvas id="qrCanvasEl" width="192" height="192" class="w-48 h-48"></canvas>`
-        : '<span class="text-xs text-slate-500">กรุณาติดต่อพนักงาน</span>'}
+        : '<div class="p-3 text-xs text-slate-500">ยังไม่ได้ตั้งค่าพร้อมเพย์หรือ QR สำรอง<br>กรุณาโอนตามเลขบัญชีหรือแจ้งพนักงาน</div>'}
     </div>
     <p class="text-[11px] text-slate-500">สแกนแล้วแอปจะขึ้นยอดเงินให้อัตโนมัติ ทางร้านเริ่มปรุงหลังยืนยันยอดครับ</p>
     ${promptpay ? `<div class="text-xs text-slate-600">พร้อมเพย์: ${esc(promptpay)}</div>` : ''}
+    ${state.config.bankAccountNo ? `<div class="text-xs text-slate-600">${esc(state.config.bankName || '')}: ${esc(state.config.bankAccountNo)}</div>` : ''}
     <div class="flex gap-2 justify-center flex-wrap">
+      ${hasQrSource ? `<button data-act="download-qr" class="px-3 py-1.5 bg-sky-600 text-white rounded-lg text-xs font-medium">ดาวน์โหลด QR</button>` : ''}
       ${promptpay ? `<button data-act="copy" data-value="${esc(promptpay)}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกพร้อมเพย์</button>` : ''}
+      ${state.config.bankAccountNo ? `<button data-act="copy" data-value="${esc(state.config.bankAccountNo)}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกเลขบัญชี</button>` : ''}
       <button data-act="copy" data-value="${amount}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกยอด</button>
       ${hasQrSource ? `<button data-act="reload-qr" class="px-3 py-1 bg-amber-50 border border-amber-200 text-amber-800 rounded text-xs">วาด QR ใหม่</button>` : ''}
     </div>
@@ -624,6 +791,7 @@ function openQr(order) {
     drawQrToCanvas('qrCanvasEl', payload, state.config.qrImageUrl || '');
   }
 }
+
 async function checkPayment(orderId) {
   const snap = getSnapshot(orderId);
   if (!snap?.customerToken) {
@@ -637,9 +805,11 @@ async function checkPayment(orderId) {
       customerToken:snap.customerToken
     });
     if (result.paid) {
+      clearCartState();
       if (result.order) saveSnapshot({ ...snap, ...result.order });
       activeQrPaymentModal = null;
       closeModal();
+      render();
       toast('ยืนยันการชำระเงินแล้ว', 'success');
       openReceipt(orderId);
     } else {
@@ -652,6 +822,7 @@ async function checkPayment(orderId) {
   }
 }
 async function openReceipt(orderId) {
+  clearCartState();
   let order = state.orders.find(item => item.id === orderId);
   const snap = getSnapshot(orderId);
   if (staffUnlocked && order?.items?.length) {
@@ -1045,8 +1216,8 @@ document.addEventListener('click', async event => {
     if (action === 'refresh') return loadData(true);
     if (action === 'sound') return toggleSound();
     if (action === 'lock') return lockStaff();
-    if (action === 'close') return closeModal();
-    if (action === 'close-qr') { activeQrPaymentModal=null; return closeModal(); }
+    if (action === 'close') { render(); return closeModal(); }
+    if (action === 'close-qr') { activeQrPaymentModal=null; closeModal(); return render(); }
     if (action === 'customer-info') return customerInfoModal();
     if (action === 'search-toggle') {
       searchQuery = searchQuery ? '' : ' ';
@@ -1062,9 +1233,15 @@ document.addEventListener('click', async event => {
       const order = state.orders.find(o=>o.id===id) || getSnapshot(id);
       return openQr(order);
     }
+    if (action === 'download-qr') {
+      const currentId = activeQrPaymentModal?.id;
+      const order = activeQrPaymentModal?.order || state.orders.find(o=>o.id===currentId) || getSnapshot(currentId);
+      downloadQrImage(order);
+      return;
+    }
     if (action === 'reload-qr') {
       const currentId = activeQrPaymentModal?.id;
-      const order = state.orders.find(o=>o.id===currentId) || getSnapshot(currentId);
+      const order = activeQrPaymentModal?.order || state.orders.find(o=>o.id===currentId) || getSnapshot(currentId);
       const amount = Math.round(Number(order?.total || 0));
       const payload = promptPayPayload(state.config.promptpayId || '', amount);
       drawQrToCanvas('qrCanvasEl', payload, state.config.qrImageUrl || '');
@@ -1135,16 +1312,16 @@ document.addEventListener('click', async event => {
       customerName=name==='ลูกค้า'?'':name;
       customerOrderType=type;
       customerTableNo=table;
-      cart=[];
+      clearCartState();
       closeModal();
+      render();
       if (result.order) {
         saveSnapshot(result.order);
         if (pay==='qr') {
           openQr(result.order);
           loadData(false);
         } else {
-          await loadData(false);
-          render();
+          loadData(false);
           toast(`รับออเดอร์แล้ว คิว ${result.order.queueNo}`,'success');
           openReceipt(result.order.id);
         }
@@ -1331,7 +1508,10 @@ document.addEventListener('change', event => {
 });
 
 document.getElementById('modalRoot').addEventListener('click', event => {
-  if(event.target.id==='modalRoot') closeModal();
+  if(event.target.id==='modalRoot') {
+    render();
+    closeModal();
+  }
 });
 
 render();
@@ -1346,6 +1526,7 @@ setInterval(()=>{
   if(left===0) {
     activeQrPaymentModal=null;
     closeModal();
+    render();
     toast('หมดเวลาหน้าต่าง QR แล้ว','warn');
   }
 },1000);
