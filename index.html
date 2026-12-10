@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ระบบสั่งอาหารและ POS</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     body { font-family: Prompt, sans-serif; background:#f8fafc; color:#0f172a; }
@@ -71,9 +72,10 @@ let staffUnlocked = sessionStorage.getItem(STORAGE.unlocked) === '1';
 let staffRole = sessionStorage.getItem(STORAGE.role) || '';
 let activeTab = localStorage.getItem(STORAGE.tab) || 'customer';
 let isLoadingData = true;
+let isSubmittingOrder = false;
 let state = {
   config: {
-    shopName: 'ครัวป่าแอนฟิลด์',
+    shopName: 'ครัวป่า ณ แอนฟิลด์',
     tablesList: ['T01','T02','T03','T04','T05','T06','T07','T08'],
     spicyEnabled: true,
     spicyOptions: ['ไม่เผ็ด','เผ็ดน้อย','เผ็ดกลาง','เผ็ดมาก']
@@ -147,6 +149,18 @@ function closeModal() {
   modal.classList.add('hidden');
   modal.classList.remove('flex');
   modal.innerHTML = '';
+}
+function openCreatingQrModal(shopName) {
+  const title = esc(shopName || state.config.shopName || 'ครัวป่า ณ แอนฟิลด์');
+  openModal(`<div class="bg-white rounded-2xl max-w-xs w-full p-6 text-center space-y-3 shadow-xl">
+    <div class="w-10 h-10 mx-auto border-4 border-emerald-600 border-t-transparent rounded-full animate-spin"></div>
+    <div class="text-base font-bold text-slate-900">ร้าน ${title}</div>
+    <p class="text-sm text-slate-600">กำลังสร้าง QR โค้ดชำระเงิน</p>
+    <p class="text-xs text-slate-400">กรุณารอสักครู่ อย่ากดปุ่มยืนยันซ้ำ</p>
+  </div>`);
+}
+function closeCreatingQrModal() {
+  closeModal();
 }
 function clearCartState() {
   cart = [];
@@ -560,7 +574,10 @@ function checkoutModal() {
       <option value="qr">พร้อมเพย์ / QR</option><option value="cash">เงินสดที่ร้าน</option>
     </select>
     <div class="flex justify-between font-bold border-t pt-3"><span>ยอดรวมสุทธิ</span><span>฿${money(total)}</span></div>
-    <button data-act="submit-customer-order" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-semibold">ยืนยันสั่งอาหาร</button>
+    <button id="submitOrderBtn" data-act="submit-customer-order" ${isSubmittingOrder ? 'disabled' : ''}
+      class="w-full py-2.5 rounded-xl bg-emerald-600 disabled:bg-slate-400 text-white font-semibold">
+      ${isSubmittingOrder ? 'กำลังดำเนินการ...' : 'ยืนยันสั่งอาหาร'}
+    </button>
   </div>`);
 }
 
@@ -576,114 +593,27 @@ function crc16(str) {
   return crc.toString(16).toUpperCase().padStart(4,'0');
 }
 function promptPayPayload(rawId, amount) {
-  const digits = String(rawId || '').replace(/\D/g,'');
+  const digits = String(rawId || '').replace(/\D/g, '');
   if (!digits) return '';
-  let target;
-  if (digits.length === 13) target = '0213' + digits;
-  else {
-    const mobile = digits.startsWith('0') ? '0066' + digits.slice(1) :
-      (digits.startsWith('66') ? '00' + digits : '0066' + digits);
-    target = '01' + String(mobile.length).padStart(2,'0') + mobile;
+  let target = '';
+  if (digits.length === 13) {
+    target = '0213' + digits;
+  } else if (digits.length === 15) {
+    target = '0315' + digits;
+  } else {
+    const mobile = digits.startsWith('0')
+      ? '0066' + digits.slice(1)
+      : (digits.startsWith('66') ? '00' + digits : '0066' + digits);
+    target = '01' + String(mobile.length).padStart(2, '0') + mobile;
   }
   const merchant = '0016A000000677010111' + target;
-  const wholeAmount = Math.round(Number(amount || 0));
-  const amountStr = String(wholeAmount);
-  const body = '00020101021229' + String(merchant.length).padStart(2,'0') +
+  const amtNum = Number(amount || 0);
+  const amtStr = Number.isInteger(amtNum) ? String(amtNum) : amtNum.toFixed(2);
+  const body = '00020101021129' + String(merchant.length).padStart(2, '0') +
     merchant + '5303764' +
-    (wholeAmount > 0 ? '54' + String(amountStr.length).padStart(2,'0') + amountStr : '') +
+    (amtNum > 0 ? '54' + String(amtStr.length).padStart(2, '0') + amtStr : '') +
     '5802TH6304';
   return body + crc16(body);
-}
-
-function buildOfflineQrMatrix(text) {
-  const bytes = [];
-  for (let i = 0; i < text.length; i++) bytes.push(text.charCodeAt(i) & 0xFF);
-  const n = 29;
-  const grid = Array.from({ length: n }, () => Array(n).fill(null));
-  const reserved = Array.from({ length: n }, () => Array(n).fill(false));
-
-  function drawFinder(r0, c0) {
-    for (let r = -1; r <= 7; r++) {
-      for (let c = -1; c <= 7; c++) {
-        const rr = r0 + r, cc = c0 + c;
-        if (rr < 0 || rr >= n || cc < 0 || cc >= n) continue;
-        const onBorder = r === -1 || r === 7 || c === -1 || c === 7;
-        const outer = r === 0 || r === 6 || c === 0 || c === 6;
-        const inner = r >= 2 && r <= 4 && c >= 2 && c <= 4;
-        grid[rr][cc] = !onBorder && (outer || inner);
-        reserved[rr][cc] = true;
-      }
-    }
-  }
-  drawFinder(0, 0);
-  drawFinder(0, n - 7);
-  drawFinder(n - 7, 0);
-
-  for (let r = 18; r <= 22; r++) {
-    for (let c = 18; c <= 22; c++) {
-      const dist = Math.max(Math.abs(r - 20), Math.abs(c - 20));
-      grid[r][c] = dist === 2 || dist === 0;
-      reserved[r][c] = true;
-    }
-  }
-
-  for (let i = 8; i < n - 8; i++) {
-    if (!reserved[6][i]) { grid[6][i] = i % 2 === 0; reserved[6][i] = true; }
-    if (!reserved[i][6]) { grid[i][6] = i % 2 === 0; reserved[i][6] = true; }
-  }
-  grid[n - 8][8] = true;
-  reserved[n - 8][8] = true;
-
-  for (let i = 0; i < 9; i++) {
-    reserved[8][i] = true;
-    reserved[i][8] = true;
-  }
-  for (let i = 0; i < 8; i++) {
-    reserved[8][n - 1 - i] = true;
-    reserved[n - 1 - i][8] = true;
-  }
-
-  const bits = [];
-  const pushBits = (val, len) => {
-    for (let b = len - 1; b >= 0; b--) bits.push((val >> b) & 1);
-  };
-  pushBits(0b0100, 4);
-  pushBits(bytes.length, 8);
-  bytes.forEach(by => pushBits(by, 8));
-  pushBits(0, Math.min(4, 440 - bits.length));
-  while (bits.length % 8 !== 0) bits.push(0);
-  const padBytes = [0xEC, 0x11];
-  let pIdx = 0;
-  while (bits.length < 440) {
-    pushBits(padBytes[pIdx % 2], 8);
-    pIdx++;
-  }
-
-  let bitIndex = 0;
-  let upward = true;
-  for (let col = n - 1; col >= 1; col -= 2) {
-    if (col === 6) col = 5;
-    for (let step = 0; step < n; step++) {
-      const row = upward ? (n - 1 - step) : step;
-      for (let d = 0; d < 2; d++) {
-        const c = col - d;
-        if (reserved[row][c]) continue;
-        const bit = bitIndex < bits.length ? bits[bitIndex++] : 0;
-        const mask = ((row + c) % 2 === 0) ? 1 : 0;
-        grid[row][c] = (bit ^ mask) === 1;
-      }
-    }
-    upward = !upward;
-  }
-
-  const fmt = [1,1,1,0,1,1,1,1,1,0,0,0,1,0,0];
-  const f1r = [0,1,2,3,4,5,7,8,8,8,8,8,8,8,8];
-  const f1c = [8,8,8,8,8,8,8,8,7,5,4,3,2,1,0];
-  for (let i = 0; i < 15; i++) grid[f1r[i]][f1c[i]] = fmt[i] === 1;
-  for (let i = 0; i < 8; i++) grid[8][n - 1 - i] = fmt[i] === 1;
-  for (let i = 8; i < 15; i++) grid[n - 15 + i][8] = fmt[i] === 1;
-
-  return { grid, size: n };
 }
 
 function renderFallbackQrImage(canvas, fallbackImgUrl) {
@@ -706,17 +636,23 @@ function drawQrToCanvas(canvasId, payload, fallbackImgUrl) {
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  if (payload) {
+  if (payload && typeof window.qrcode === 'function') {
     try {
-      const { grid, size } = buildOfflineQrMatrix(payload);
-      const quiet = 2;
-      const cell = Math.floor(canvas.width / (size + quiet * 2));
-      const offset = Math.floor((canvas.width - cell * size) / 2);
-      ctx.fillStyle = '#0f172a';
-      for (let r = 0; r < size; r++) {
-        for (let c = 0; c < size; c++) {
-          if (grid[r][c]) {
-            ctx.fillRect(offset + c * cell, offset + r * cell, cell, cell);
+      const qr = window.qrcode(0, 'M');
+      qr.addData(payload, 'Byte');
+      qr.make();
+      const count = qr.getModuleCount();
+      const quiet = 4;
+      const cell = canvas.width / (count + quiet * 2);
+      ctx.fillStyle = '#000000';
+      for (let r = 0; r < count; r++) {
+        for (let c = 0; c < count; c++) {
+          if (qr.isDark(r, c)) {
+            const x = Math.round((c + quiet) * cell);
+            const y = Math.round((r + quiet) * cell);
+            const w = Math.ceil((c + quiet + 1) * cell) - x;
+            const h = Math.ceil((r + quiet + 1) * cell) - y;
+            ctx.fillRect(x, y, w, h);
           }
         }
       }
@@ -1298,6 +1234,7 @@ document.addEventListener('click', async event => {
       closeModal(); return render();
     }
     if (action === 'submit-customer-order') {
+      if (isSubmittingOrder) return;
       const name=(document.getElementById('checkoutName')?.value||'').trim()||'ลูกค้า';
       const type=document.getElementById('checkoutType')?.value||'pickup';
       const table=type==='dine_in'?(document.getElementById('checkoutTable')?.value||''):'';
@@ -1305,26 +1242,39 @@ document.addEventListener('click', async event => {
       if (!cart.length) return toast('ตะกร้าว่าง','warn');
       if (type==='dine_in' && !table) return toast('กรุณาเลือกโต๊ะ','warn');
 
-      const result=await postApi({
-        action:'createOrder',
-        order:{ customerName:name, orderType:type, tableNo:table, items:cart, payMethod:pay }
-      });
-      customerName=name==='ลูกค้า'?'':name;
-      customerOrderType=type;
-      customerTableNo=table;
-      clearCartState();
-      closeModal();
-      render();
-      if (result.order) {
-        saveSnapshot(result.order);
-        if (pay==='qr') {
-          openQr(result.order);
-          loadData(false);
-        } else {
-          loadData(false);
-          toast(`รับออเดอร์แล้ว คิว ${result.order.queueNo}`,'success');
-          openReceipt(result.order.id);
+      isSubmittingOrder = true;
+      if (pay === 'qr') {
+        openCreatingQrModal(state.config.shopName || 'ครัวป่า ณ แอนฟิลด์');
+      }
+
+      try {
+        const result=await postApi({
+          action:'createOrder',
+          order:{ customerName:name, orderType:type, tableNo:table, items:cart, payMethod:pay }
+        });
+        customerName=name==='ลูกค้า'?'':name;
+        customerOrderType=type;
+        customerTableNo=table;
+        clearCartState();
+        closeCreatingQrModal();
+        render();
+        if (result.order) {
+          saveSnapshot(result.order);
+          if (pay==='qr') {
+            openQr(result.order);
+            loadData(false);
+          } else {
+            loadData(false);
+            toast(`รับออเดอร์แล้ว คิว ${result.order.queueNo}`,'success');
+            openReceipt(result.order.id);
+          }
         }
+      } catch (err) {
+        closeCreatingQrModal();
+        render();
+        toast(err.message || 'ส่งคำสั่งไม่สำเร็จ', 'error');
+      } finally {
+        isSubmittingOrder = false;
       }
       return;
     }
@@ -1508,7 +1458,7 @@ document.addEventListener('change', event => {
 });
 
 document.getElementById('modalRoot').addEventListener('click', event => {
-  if(event.target.id==='modalRoot') {
+  if(event.target.id==='modalRoot' && !isSubmittingOrder) {
     render();
     closeModal();
   }
