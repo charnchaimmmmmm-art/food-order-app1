@@ -20,7 +20,7 @@
         background:#fff !important; box-shadow:none !important;
       }
       #receiptPrintArea.thermal-mode { width:80mm !important; max-width:80mm !important; padding:4mm !important; font-size:11px !important; }
-      #modalRoot, #toastContainer, .no-print { display:none !important; }
+      #modalRoot, #loadingModalRoot, #toastContainer, .no-print { display:none !important; }
     }
   </style>
 </head>
@@ -47,6 +47,7 @@
 
   <main id="appRoot" class="flex-1 w-full no-print"></main>
   <div id="modalRoot" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4"></div>
+  <div id="loadingModalRoot" class="fixed inset-0 z-[60] hidden items-center justify-center bg-black/55 backdrop-blur-[1px] p-4"></div>
   <div id="receiptPrintArea" class="hidden max-w-md mx-auto bg-white p-6"></div>
 
 <script>
@@ -73,13 +74,13 @@ let staffRole = sessionStorage.getItem(STORAGE.role) || '';
 let activeTab = localStorage.getItem(STORAGE.tab) || 'customer';
 let isLoadingData = true;
 let isSubmittingOrder = false;
+let inflightRequests = 0;
 let logoTapCount = 0;
 let logoTapTimer = null;
 
 let state = {
   config: {
     shopName: 'ครัวป่า ณ แอนฟิลด์',
-    tablesList: ['T01','T02','T03','T04','T05','T06','T07','T08'],
     spicyEnabled: true,
     spicyOptions: ['ไม่เผ็ด','เผ็ดน้อย','เผ็ดกลาง','เผ็ดมาก']
   },
@@ -98,14 +99,9 @@ let posCart = [];
 let selectedCategory = 'ทั้งหมด';
 let searchQuery = '';
 let customerName = '';
-let customerOrderType = 'pickup';
-let customerTableNo = '';
-let posOrderType = 'pickup';
-let posTableNo = 'T01';
 let posDiscount = 0;
 let staffOrderFilter = 'all';
 let activeQrPaymentModal = null;
-let pollingTimer = null;
 let audioCtx = null;
 let lastOrderCount = -1;
 
@@ -153,17 +149,26 @@ function closeModal() {
   modal.classList.remove('flex');
   modal.innerHTML = '';
 }
-function openCreatingQrModal(shopName) {
-  const title = esc(shopName || state.config.shopName || 'ครัวป่า ณ แอนฟิลด์');
-  openModal(`<div class="bg-white rounded-2xl max-w-xs w-full p-6 text-center space-y-3 shadow-xl">
+function openLoadingModal(title='กำลังประมวลผล...', detail='กรุณารอสักครู่ อย่ากดปุ่มซ้ำ') {
+  inflightRequests++;
+  const box = document.getElementById('loadingModalRoot');
+  const shop = esc(state.config.shopName || 'ครัวป่า ณ แอนฟิลด์');
+  box.innerHTML = `<div class="bg-white rounded-2xl max-w-xs w-full p-6 text-center space-y-3 shadow-2xl border border-slate-100">
     <div class="w-10 h-10 mx-auto border-4 border-emerald-600 border-t-transparent rounded-full animate-spin"></div>
-    <div class="text-base font-bold text-slate-900">ร้าน ${title}</div>
-    <p class="text-sm text-slate-600">กำลังสร้าง QR โค้ดชำระเงิน</p>
-    <p class="text-xs text-slate-400">กรุณารอสักครู่ อย่ากดปุ่มยืนยันซ้ำ</p>
-  </div>`);
+    <div class="text-xs font-medium text-emerald-700">${shop}</div>
+    <div class="text-base font-bold text-slate-900">${esc(title)}</div>
+    <p class="text-xs text-slate-500">${esc(detail)}</p>
+  </div>`;
+  box.classList.remove('hidden');
+  box.classList.add('flex');
 }
-function closeCreatingQrModal() {
-  closeModal();
+function closeLoadingModal(force=false) {
+  inflightRequests = force ? 0 : Math.max(0, inflightRequests - 1);
+  if (inflightRequests > 0) return;
+  const box = document.getElementById('loadingModalRoot');
+  box.classList.add('hidden');
+  box.classList.remove('flex');
+  box.innerHTML = '';
 }
 function clearCartState() {
   cart = [];
@@ -189,29 +194,42 @@ function clearSnapshot() {
 }
 function sessionPin() { return staffPin(); }
 
-async function postApi(payload) {
-  const response = await fetch(apiUrl(), {
-    method: 'POST',
-    headers: { 'Content-Type':'text/plain;charset=utf-8' },
-    body: JSON.stringify(payload)
-  });
-  const json = await response.json();
-  if (!json || !json.ok) throw new Error(json?.error || 'คำสั่งไม่สำเร็จ');
-  if (json.data) applyData(json.data);
-  return json;
+async function postApi(payload, loadingText='') {
+  const showPopup = Boolean(loadingText);
+  if (showPopup) openLoadingModal(loadingText);
+  try {
+    const response = await fetch(apiUrl(), {
+      method: 'POST',
+      headers: { 'Content-Type':'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload)
+    });
+    const json = await response.json();
+    if (!json || !json.ok) throw new Error(json?.error || 'คำสั่งไม่สำเร็จ');
+    if (json.data) applyData(json.data);
+    return json;
+  } finally {
+    if (showPopup) closeLoadingModal();
+  }
 }
-async function staffCommand(action, payload={}) {
-  return postApi({ ...payload, action, pin: payload.pin || sessionPin() });
+async function staffCommand(action, payload={}, loadingText='กำลังบันทึกข้อมูล...') {
+  return postApi({ ...payload, action, pin: payload.pin || sessionPin() }, loadingText);
 }
-async function loadData(forceRender=false) {
+async function loadData(forceRender=false, loadingText='') {
   if (forceRender) {
     isLoadingData = true;
     if (!isModalOpen()) render();
   }
+  if (loadingText) openLoadingModal(loadingText);
   try {
     let json;
     if (staffUnlocked && sessionPin()) {
-      json = await postApi({ action:'getStaffState', pin:sessionPin() });
+      const res = await fetch(apiUrl(), {
+        method: 'POST',
+        headers: { 'Content-Type':'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action:'getStaffState', pin:sessionPin() })
+      });
+      json = await res.json();
+      if (!json || !json.ok) throw new Error(json?.error || 'โหลดข้อมูลไม่สำเร็จ');
     } else {
       const res = await fetch(`${apiUrl()}?t=${Date.now()}`, { cache:'no-store' });
       json = await res.json();
@@ -227,7 +245,9 @@ async function loadData(forceRender=false) {
   } catch (_) {
     isLoadingData = false;
     if (forceRender && !isModalOpen()) render();
-    if (forceRender) toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาตรวจ URL', 'error');
+    if (forceRender || loadingText) toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาตรวจ URL', 'error');
+  } finally {
+    if (loadingText) closeLoadingModal();
   }
 }
 function applyData(data) {
@@ -252,7 +272,7 @@ async function verifyPin() {
   const pin = prompt('กรอกรหัส PIN พนักงานหรือผู้จัดการ');
   if (pin === null || !pin.trim()) return;
   try {
-    const result = await postApi({ action:'verifyPin', pin:pin.trim() });
+    const result = await postApi({ action:'verifyPin', pin:pin.trim() }, 'กำลังตรวจสอบรหัส PIN...');
     staffUnlocked = true;
     staffRole = result.role || 'staff';
     sessionStorage.setItem(STORAGE.pin, pin.trim());
@@ -260,8 +280,8 @@ async function verifyPin() {
     sessionStorage.setItem(STORAGE.unlocked, '1');
     activeTab = 'staff';
     localStorage.setItem(STORAGE.tab, activeTab);
-    await loadData(false);
     render();
+    await loadData(true, 'กำลังโหลดข้อมูลหลังร้าน...');
     toast('เข้าสู่โหมดร้านแล้ว', 'success');
   } catch (error) {
     toast(error.message, 'error');
@@ -323,7 +343,7 @@ function renderHeader() {
   const tabs = [
     ['customer','หน้าร้านลูกค้า'],
     ['staff','คิวครัว'],
-    ['pos','POS / โต๊ะ'],
+    ['pos','POS'],
     ['menu_admin','เมนู / สต็อก'],
     ['settings','ตั้งค่าร้าน']
   ];
@@ -403,9 +423,12 @@ function customerView() {
             : 'background:linear-gradient(135deg,#1e293b,#064e3b)'
         }"></div>
         <button data-act="customer-info" class="absolute top-3 left-3 px-3 py-1.5 rounded-full bg-white text-xs font-semibold">
-          ${esc(customerName || (customerOrderType === 'dine_in' ? customerTableNo || 'ทานที่ร้าน' : 'สั่งกลับบ้าน'))}
+          ${esc(customerName || 'สั่งกลับบ้าน')}
         </button>
-        ${orderId ? `<button data-act="receipt" data-id="${esc(orderId)}" class="absolute top-3 right-3 w-9 h-9 rounded-full bg-white">🧾</button>` : ''}
+        <div class="absolute top-3 right-3 flex gap-1.5">
+          <button data-act="refresh" class="px-2.5 py-1.5 rounded-full bg-white/95 text-xs font-medium">🔄 อัปเดต</button>
+          ${orderId ? `<button data-act="receipt" data-id="${esc(orderId)}" class="w-8 h-8 rounded-full bg-white/95 text-xs">🧾</button>` : ''}
+        </div>
         <div class="-mt-11 relative text-center">
           <div data-act="secret-logo" class="mx-auto w-[88px] h-[88px] rounded-full bg-emerald-600 border-4 border-white overflow-hidden flex items-center justify-center text-3xl text-white select-none cursor-pointer">
             ${cfg.logoDataUrl ? `<img src="${esc(cfg.logoDataUrl)}" alt="โลโก้" class="w-full h-full object-cover pointer-events-none">` : '🍽️'}
@@ -446,9 +469,12 @@ function customerView() {
 
       <section class="px-4 pb-6">
         <div class="p-4 rounded-2xl bg-slate-50 border">
-          <h2 class="font-bold text-sm mb-2">📢 สถานะคิวหน้าร้าน</h2>
+          <div class="flex items-center justify-between mb-2">
+            <h2 class="font-bold text-sm">📢 สถานะคิวหน้าร้าน</h2>
+            <button data-act="refresh" class="text-xs text-emerald-700 underline">กดเพื่ออัปเดตคิว</button>
+          </div>
           ${isLoadingData && !state.orders.length
-            ? '<div class="text-xs text-slate-500 flex items-center gap-2"><span class="inline-block w-3 h-3 border-2 border-slate-500 border-t-transparent rounded-full animate-spin"></span>กำลังอัปเดตคิว...</div>'
+            ? '<div class="text-xs text-slate-500 flex items-center gap-2"><span class="inline-block w-3 h-3 border-2 border-slate-500 border-t-transparent rounded-full animate-spin"></span>กำลังโหลดคิว...</div>'
             : `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 ${(state.orders || []).filter(o => o.status !== 'picked_up').slice(0,8).map(o => `
                   <div class="p-2 rounded-xl bg-white border text-xs">
@@ -471,7 +497,7 @@ function menuCard(item) {
   return `<article class="bg-white rounded-2xl border overflow-hidden ${sold ? 'opacity-60' : ''}">
     <button data-act="customize" data-id="${esc(item.id)}" class="w-full">
       <div class="aspect-[4/3] bg-slate-100 flex items-center justify-center text-4xl relative overflow-hidden">
-        ${item.imageUrl ? `<img src="${esc(item.imageUrl)}" alt="${esc(item.name)}" class="w-full h-full object-cover">` : esc(item.emoji || '🍽️')}
+        ${item.imageUrl ? `<img src="${esc(item.imageUrl)}" alt="${esc(item.name)}" loading="lazy" class="w-full h-full object-cover">` : esc(item.emoji || '🍽️')}
         ${sold ? '<span class="absolute inset-0 bg-black/50 text-white flex items-center justify-center text-xs">หมดวันนี้</span>' : ''}
       </div>
       <div class="p-3 text-left">
@@ -497,18 +523,9 @@ function statusText(status) {
 }
 function customerInfoModal() {
   openModal(`<div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-3">
-    <div class="flex justify-between"><b>ข้อมูลผู้สั่ง</b><button data-act="close">✕</button></div>
-    <label class="block text-xs">วิธีรับอาหาร</label>
-    <select id="customerType" class="w-full border rounded-xl p-2 text-sm">
-      <option value="pickup" ${customerOrderType === 'pickup' ? 'selected' : ''}>รับกลับบ้าน</option>
-      <option value="dine_in" ${customerOrderType === 'dine_in' ? 'selected' : ''}>ทานที่ร้าน</option>
-    </select>
+    <div class="flex justify-between"><b>ข้อมูลผู้สั่ง (รับกลับบ้าน)</b><button data-act="close">✕</button></div>
     <label class="block text-xs">ชื่อผู้สั่ง</label>
     <input id="customerNameInput" value="${esc(customerName)}" class="w-full border rounded-xl p-2 text-sm" placeholder="ชื่อผู้สั่ง">
-    <label class="block text-xs">โต๊ะ (กรณีทานที่ร้าน)</label>
-    <select id="customerTable" class="w-full border rounded-xl p-2 text-sm">
-      ${(state.config.tablesList || []).map(t => `<option value="${esc(t)}" ${customerTableNo === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
-    </select>
     <button data-act="save-customer-info" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm">บันทึก</button>
   </div>`);
 }
@@ -546,7 +563,7 @@ function checkoutModal() {
   const total = cart.reduce((s,x) => s + Number(x.price || 0) * Number(x.qty || 1), 0);
   const count = cart.reduce((s,x) => s + Number(x.qty || 1), 0);
   openModal(`<div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto">
-    <div class="flex justify-between"><b>ตะกร้า (${count}/${MAX_QTY})</b><button data-act="close">✕</button></div>
+    <div class="flex justify-between"><b>ตะกร้า (${count}/${MAX_QTY}) • รับกลับบ้าน</b><button data-act="close">✕</button></div>
     <div class="space-y-2">${cart.map((item,i) => `<div class="p-3 rounded-xl bg-slate-50 border flex justify-between gap-2">
       <div><b class="text-sm">${esc(item.name)} × ${item.qty}</b>
         ${item.spicy ? `<div class="text-xs">เผ็ด: ${esc(item.spicy)}</div>` : ''}
@@ -561,17 +578,6 @@ function checkoutModal() {
     </div>`).join('')}</div>
     <label class="block text-xs">ชื่อผู้สั่ง</label>
     <input id="checkoutName" value="${esc(customerName)}" class="w-full border rounded-xl p-2 text-sm" placeholder="ชื่อผู้สั่ง">
-    <label class="block text-xs">วิธีรับอาหาร</label>
-    <select id="checkoutType" class="w-full border rounded-xl p-2 text-sm">
-      <option value="pickup" ${customerOrderType === 'pickup' ? 'selected' : ''}>รับกลับบ้าน</option>
-      <option value="dine_in" ${customerOrderType === 'dine_in' ? 'selected' : ''}>ทานที่ร้าน</option>
-    </select>
-    <div id="checkoutTableWrap" class="${customerOrderType === 'dine_in' ? '' : 'hidden'}">
-      <label class="block text-xs">โต๊ะ</label>
-      <select id="checkoutTable" class="w-full border rounded-xl p-2 text-sm">
-        ${(state.config.tablesList || []).map(t => `<option value="${esc(t)}" ${customerTableNo === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
-      </select>
-    </div>
     <label class="block text-xs">วิธีชำระเงิน</label>
     <select id="checkoutPay" class="w-full border rounded-xl p-2 text-sm">
       <option value="qr">พร้อมเพย์ / QR</option><option value="cash">เงินสดที่ร้าน</option>
@@ -742,7 +748,7 @@ async function checkPayment(orderId) {
       action:'checkPayment',
       orderId,
       customerToken:snap.customerToken
-    });
+    }, 'กำลังตรวจสอบการชำระเงิน...');
     if (result.paid) {
       clearCartState();
       if (result.order) saveSnapshot({ ...snap, ...result.order });
@@ -778,7 +784,7 @@ async function openReceipt(orderId) {
         action:'getMyOrder',
         orderId,
         customerToken:snap.customerToken
-      });
+      }, 'กำลังดึงข้อมูลใบเสร็จ...');
       order = result.order;
       saveSnapshot(order);
     } catch (error) {
@@ -849,9 +855,7 @@ function staffView() {
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
       ${filtered.map(order => `<article class="bg-white p-4 rounded-2xl border shadow-sm space-y-3">
         <div class="flex justify-between border-b pb-2">
-          <div><b class="text-lg">${esc(order.queueNo)}</b> <span class="text-xs">${esc(order.customerName || '')}</span>
-            ${order.tableNo ? `<div class="text-xs">โต๊ะ ${esc(order.tableNo)}</div>` : ''}
-          </div>
+          <div><b class="text-lg">${esc(order.queueNo)}</b> <span class="text-xs">${esc(order.customerName || '')}</span></div>
           <span class="text-xs">${order.payStatus === 'paid' ? 'ชำระแล้ว' : 'ยังไม่ชำระ'}</span>
         </div>
         <div class="space-y-1">${(order.items || []).map(item => `<div class="text-xs">
@@ -874,100 +878,72 @@ function staffView() {
 }
 async function confirmPayment(id) {
   try {
-    await staffCommand('confirmPaymentManual', { orderId:id, slipName:'manual_verified' });
+    await staffCommand('confirmPaymentManual', { orderId:id, slipName:'manual_verified' }, 'กำลังยืนยันการรับเงิน...');
     toast('ยืนยันรับเงินแล้ว', 'success');
     render();
   } catch (error) { toast(error.message, 'error'); }
 }
 async function changeStatus(id,status) {
   try {
-    await staffCommand('updateOrderStatus', { orderId:id, status });
+    await staffCommand('updateOrderStatus', { orderId:id, status }, 'กำลังอัปเดตสถานะคิว...');
     toast('อัปเดตสถานะแล้ว', 'success');
-    await loadData(true);
+    render();
   } catch (error) { toast(error.message, 'error'); }
 }
 async function cancelOrder(id) {
   const reason = prompt('ระบุเหตุผลที่ยกเลิก', 'ลูกค้ายกเลิกรายการ');
   if (reason === null) return;
   try {
-    await staffCommand('cancelOrder', { orderId:id, reason });
+    await staffCommand('cancelOrder', { orderId:id, reason }, 'กำลังยกเลิกบิล...');
     toast('ยกเลิกบิลแล้ว', 'success');
-    await loadData(true);
+    render();
   } catch (error) { toast(error.message, 'error'); }
 }
 
 /* ---------------------------------- POS ---------------------------------- */
 
-function posView() {
-  const tables = state.config.tablesList || [];
+function posCartPanelHtml() {
   const subtotal = posCart.reduce((s,x) => s + Number(x.price || 0) * Number(x.qty || 1), 0);
   const net = Math.max(0, Math.round(subtotal - Number(posDiscount || 0)));
+  const currentName = document.getElementById('posName')?.value ?? '';
 
+  return `
+    <h2 class="font-bold">บิล POS (รับกลับบ้าน)</h2>
+    <input id="posName" value="${esc(currentName)}" class="w-full border rounded p-2 text-xs" placeholder="ชื่อลูกค้า (ถ้ามี)">
+    <div class="space-y-2 max-h-64 overflow-y-auto">${posCart.map((item,i)=>`<div class="flex justify-between text-xs border-b py-2 gap-2">
+      <span>${esc(item.name)} × ${item.qty}</span>
+      <div class="flex gap-1 items-center">
+        <button data-act="pos-qty" data-index="${i}" data-delta="-1" class="px-1.5 py-0.5 bg-slate-100 rounded">−</button>
+        <button data-act="pos-qty" data-index="${i}" data-delta="1" class="px-1.5 py-0.5 bg-slate-100 rounded">+</button>
+        <b>฿${money(item.price*item.qty)}</b>
+        <button data-act="pos-remove" data-index="${i}" class="text-rose-600 px-1">✕</button>
+      </div>
+    </div>`).join('') || '<div class="text-xs text-slate-400 text-center py-4">ยังไม่มีรายการ</div>'}</div>
+    <label class="flex justify-between text-xs items-center">ส่วนลด (บาท)
+      <input id="posDiscount" type="number" min="0" step="1" value="${Math.round(Number(posDiscount||0))}" class="w-24 border rounded p-1 text-right">
+    </label>
+    <div class="flex justify-between border-t pt-2 font-bold"><span>ยอดสุทธิ</span><span>฿${money(net)}</span></div>
+    <div class="grid grid-cols-2 gap-2">
+      <button data-act="submit-pos" data-pay="cash" ${!posCart.length?'disabled':''} class="p-2 rounded bg-emerald-600 text-white text-xs disabled:bg-slate-300">รับเงินสด</button>
+      <button data-act="submit-pos" data-pay="qr" ${!posCart.length?'disabled':''} class="p-2 rounded bg-sky-600 text-white text-xs disabled:bg-slate-300">โอน/QR</button>
+    </div>`;
+}
+function renderPosCartPanel() {
+  const panel = document.getElementById('posCartPanel');
+  if (!panel) return render();
+  panel.innerHTML = posCartPanelHtml();
+}
+function posView() {
   return `<div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
-    <div class="lg:col-span-2 space-y-4">
-      <section class="bg-white p-4 rounded-2xl border">
-        <h2 class="font-bold mb-3">โต๊ะ</h2>
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          ${tables.map(table => {
-            const open = state.orders.filter(o => o.orderType === 'dine_in' && o.tableNo === table && o.status !== 'picked_up');
-            const sum = open.reduce((s,o) => s + Number(o.total || 0), 0);
-            return `<div class="p-3 rounded-xl border ${open.length?'bg-amber-50':'bg-slate-50'}">
-              <b>${esc(table)}</b><div class="text-xs">${open.length} บิล • ฿${money(sum)}</div>
-              <div class="flex gap-1 mt-2">
-                ${open.length ? `<button data-act="table-detail" data-id="${esc(table)}" class="flex-1 bg-white border rounded p-1 text-xs">ดูบิล</button>
-                  <button data-act="settle-table" data-id="${esc(table)}" class="flex-1 bg-emerald-600 text-white rounded p-1 text-xs">ปิดโต๊ะ</button>` :
-                  `<button data-act="select-table" data-id="${esc(table)}" class="w-full bg-white border rounded p-1 text-xs">เลือกโต๊ะ</button>`}
-              </div>
-            </div>`;
-          }).join('')}
-        </div>
-        <div class="flex gap-2 mt-3">
-          <select id="moveFrom" class="border rounded p-2 text-xs">${tables.map(t=>`<option value="${esc(t)}">ย้ายจาก ${esc(t)}</option>`).join('')}</select>
-          <select id="moveTo" class="border rounded p-2 text-xs">${tables.map(t=>`<option value="${esc(t)}">ไป ${esc(t)}</option>`).join('')}</select>
-          <button data-act="move-table" class="px-3 rounded bg-slate-900 text-white text-xs">ย้ายโต๊ะ</button>
-        </div>
-      </section>
-      <section class="bg-white p-4 rounded-2xl border">
-        <h2 class="font-bold mb-3">เลือกเมนู</h2>
-        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
-          ${sortedMenu().filter(m=>m.available!==false).map(m=>`<button data-act="pos-add" data-id="${esc(m.id)}" ${m.soldOut?'disabled':''} class="p-3 text-left rounded-xl border ${m.soldOut?'opacity-50':''}">
-            <b class="text-xs">${esc(m.name)}</b><div class="text-xs text-emerald-700">${m.soldOut?'หมดวันนี้':'฿'+money(m.price)}</div>
-          </button>`).join('')}
-        </div>
-      </section>
-    </div>
-    <aside class="bg-white p-4 rounded-2xl border h-fit space-y-3">
-      <h2 class="font-bold">บิล POS</h2>
-      <div class="grid grid-cols-2 gap-2">
-        <select id="posType" class="border rounded p-2 text-xs">
-          <option value="pickup" ${posOrderType==='pickup'?'selected':''}>กลับบ้าน</option>
-          <option value="dine_in" ${posOrderType==='dine_in'?'selected':''}>ทานที่ร้าน</option>
-        </select>
-        <select id="posTable" class="border rounded p-2 text-xs">
-          ${tables.map(t=>`<option value="${esc(t)}" ${posTableNo===t?'selected':''}>${esc(t)}</option>`).join('')}
-        </select>
+    <section class="lg:col-span-2 bg-white p-4 rounded-2xl border">
+      <h2 class="font-bold mb-3">เลือกเมนู</h2>
+      <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        ${sortedMenu().filter(m=>m.available!==false).map(m=>`<button data-act="pos-add" data-id="${esc(m.id)}" ${m.soldOut?'disabled':''} class="p-3 text-left rounded-xl border hover:border-emerald-500 ${m.soldOut?'opacity-50':''}">
+          <b class="text-xs">${esc(m.name)}</b><div class="text-xs text-emerald-700">${m.soldOut?'หมดวันนี้':'฿'+money(m.price)}</div>
+        </button>`).join('')}
       </div>
-      <input id="posName" class="w-full border rounded p-2 text-xs" placeholder="ชื่อลูกค้า (ถ้ามี)">
-      <div class="space-y-2 max-h-56 overflow-y-auto">
-        ${posCart.map((item,i)=>`<div class="flex justify-between text-xs border-b py-2 gap-2">
-          <span>${esc(item.name)} × ${item.qty}</span>
-          <div class="flex gap-1 items-center">
-            <button data-act="pos-qty" data-index="${i}" data-delta="-1">−</button>
-            <button data-act="pos-qty" data-index="${i}" data-delta="1">+</button>
-            <b>฿${money(item.price*item.qty)}</b>
-            <button data-act="pos-remove" data-index="${i}" class="text-rose-600">✕</button>
-          </div>
-        </div>`).join('') || '<div class="text-xs text-slate-400 text-center">ยังไม่มีรายการ</div>'}
-      </div>
-      <label class="flex justify-between text-xs items-center">ส่วนลด (บาท)
-        <input id="posDiscount" type="number" min="0" step="1" value="${Math.round(Number(posDiscount||0))}" class="w-24 border rounded p-1 text-right">
-      </label>
-      <div class="flex justify-between border-t pt-2 font-bold"><span>ยอดสุทธิ</span><span>฿${money(net)}</span></div>
-      <div class="grid grid-cols-2 gap-2">
-        <button data-act="submit-pos" data-pay="cash" ${!posCart.length?'disabled':''} class="p-2 rounded bg-emerald-600 text-white text-xs disabled:bg-slate-300">รับเงินสด</button>
-        <button data-act="submit-pos" data-pay="qr" ${!posCart.length?'disabled':''} class="p-2 rounded bg-sky-600 text-white text-xs disabled:bg-slate-300">โอน/QR</button>
-      </div>
-    </aside>
+    </section>
+    <aside id="posCartPanel" class="bg-white p-4 rounded-2xl border h-fit space-y-3">${posCartPanelHtml()}</aside>
   </div>`;
 }
 function addPosItem(id) {
@@ -976,27 +952,23 @@ function addPosItem(id) {
   const found = posCart.find(item => item.menuId === menu.id);
   if (found) found.qty++;
   else posCart.push({ menuId:menu.id, name:menu.name, price:Math.round(Number(menu.price||0)), qty:1, addons:[], spicy:'', note:'' });
-  render();
+  renderPosCartPanel();
 }
 async function submitPos(payMethod) {
   if (!posCart.length) return;
-  const type = document.getElementById('posType')?.value || posOrderType;
-  const table = document.getElementById('posTable')?.value || posTableNo;
   const discount = Math.max(0, Math.round(Number(document.getElementById('posDiscount')?.value || 0)));
-  const name = (document.getElementById('posName')?.value || '').trim() ||
-    (type === 'dine_in' ? `โต๊ะ ${table}` : 'ลูกค้าหน้าร้าน');
+  const name = (document.getElementById('posName')?.value || '').trim() || 'ลูกค้าหน้าร้าน';
 
   try {
     const result = await staffCommand('createPosOrder', {
       order: {
-        customerName:name, orderType:type, tableNo:type==='dine_in'?table:'',
+        customerName:name, orderType:'pickup', tableNo:'',
         items:posCart, discount, payMethod, payStatus:'paid'
       }
-    });
+    }, 'กำลังเปิดบิล POS...');
     posCart = [];
     posDiscount = 0;
     toast(`เปิดบิล POS คิว ${result.order?.queueNo || ''} แล้ว`, 'success');
-    await loadData(false);
     render();
     if (result.order?.id) openReceipt(result.order.id);
   } catch (error) { toast(error.message, 'error'); }
@@ -1162,7 +1134,7 @@ document.addEventListener('click', async event => {
       return;
     }
     if (action === 'tab') return switchTab(id);
-    if (action === 'refresh') return loadData(true);
+    if (action === 'refresh') return loadData(true, 'กำลังอัปเดตข้อมูลล่าสุด...');
     if (action === 'sound') return toggleSound();
     if (action === 'lock') return lockStaff();
     if (action === 'close') { render(); return closeModal(); }
@@ -1242,52 +1214,44 @@ document.addEventListener('click', async event => {
     }
     if (action === 'save-customer-info') {
       customerName=(document.getElementById('customerNameInput')?.value||'').trim();
-      customerOrderType=document.getElementById('customerType')?.value||'pickup';
-      customerTableNo=document.getElementById('customerTable')?.value||'';
       closeModal(); return render();
     }
     if (action === 'submit-customer-order') {
       if (isSubmittingOrder) return;
       const name=(document.getElementById('checkoutName')?.value||'').trim()||'ลูกค้า';
-      const type=document.getElementById('checkoutType')?.value||'pickup';
-      const table=type==='dine_in'?(document.getElementById('checkoutTable')?.value||''):'';
       const pay=document.getElementById('checkoutPay')?.value||'qr';
       if (!cart.length) return toast('ตะกร้าว่าง','warn');
-      if (type==='dine_in' && !table) return toast('กรุณาเลือกโต๊ะ','warn');
 
       isSubmittingOrder = true;
-      if (pay === 'qr') {
-        openCreatingQrModal(state.config.shopName || 'ครัวป่า ณ แอนฟิลด์');
-      }
+      closeModal();
+      openLoadingModal(
+        pay === 'qr' ? 'กำลังสร้าง QR โค้ดชำระเงิน...' : 'กำลังส่งคำสั่งอาหาร...',
+        'กรุณารอสักครู่ อย่ากดปุ่มยืนยันซ้ำ'
+      );
 
       try {
         const result=await postApi({
           action:'createOrder',
-          order:{ customerName:name, orderType:type, tableNo:table, items:cart, payMethod:pay }
+          order:{ customerName:name, orderType:'pickup', tableNo:'', items:cart, payMethod:pay }
         });
         customerName=name==='ลูกค้า'?'':name;
-        customerOrderType=type;
-        customerTableNo=table;
         clearCartState();
-        closeCreatingQrModal();
         render();
         if (result.order) {
           saveSnapshot(result.order);
           if (pay==='qr') {
             openQr(result.order);
-            loadData(false);
           } else {
-            loadData(false);
             toast(`รับออเดอร์แล้ว คิว ${result.order.queueNo}`,'success');
             openReceipt(result.order.id);
           }
         }
       } catch (err) {
-        closeCreatingQrModal();
         render();
         toast(err.message || 'ส่งคำสั่งไม่สำเร็จ', 'error');
       } finally {
         isSubmittingOrder = false;
+        closeLoadingModal();
       }
       return;
     }
@@ -1295,39 +1259,16 @@ document.addEventListener('click', async event => {
     if (action === 'confirm-payment') return confirmPayment(id);
     if (action === 'status') return changeStatus(id,button.dataset.status);
     if (action === 'cancel-order') return cancelOrder(id);
-    if (action === 'select-table') { posOrderType='dine_in'; posTableNo=id; return render(); }
     if (action === 'pos-add') return addPosItem(id);
     if (action === 'pos-qty') {
       const i=Number(button.dataset.index);
       if (!posCart[i]) return;
       posCart[i].qty+=Number(button.dataset.delta);
       if(posCart[i].qty<=0) posCart.splice(i,1);
-      return render();
+      return renderPosCartPanel();
     }
-    if (action === 'pos-remove') { posCart.splice(Number(button.dataset.index),1); return render(); }
+    if (action === 'pos-remove') { posCart.splice(Number(button.dataset.index),1); return renderPosCartPanel(); }
     if (action === 'submit-pos') return submitPos(button.dataset.pay);
-    if (action === 'move-table') {
-      const from=document.getElementById('moveFrom')?.value;
-      const to=document.getElementById('moveTo')?.value;
-      await staffCommand('moveTable',{fromTable:from,toTable:to});
-      toast('ย้ายโต๊ะแล้ว','success'); return loadData(true);
-    }
-    if (action === 'table-detail') {
-      const orders=state.orders.filter(o=>o.orderType==='dine_in'&&o.tableNo===id&&o.status!=='picked_up');
-      const total=orders.reduce((s,o)=>s+Number(o.total||0),0);
-      openModal(`<div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-3">
-        <div class="flex justify-between"><b>โต๊ะ ${esc(id)}</b><button data-act="close">✕</button></div>
-        ${orders.map(o=>`<div class="border rounded-xl p-3 text-xs"><b>คิว ${esc(o.queueNo)}</b> • ฿${money(o.total)}<div>${(o.items||[]).map(i=>`${esc(i.name)} × ${i.qty}`).join('<br>')}</div></div>`).join('')||'<div class="text-xs text-slate-400">ไม่มีบิลค้าง</div>'}
-        <div class="font-bold text-right">รวม ฿${money(total)}</div>
-        <button data-act="settle-table" data-id="${esc(id)}" class="w-full p-2 rounded bg-emerald-600 text-white text-xs">เช็กบิลปิดโต๊ะ</button>
-      </div>`);
-      return;
-    }
-    if (action === 'settle-table') {
-      if (!confirm(`ยืนยันปิดโต๊ะ ${id}?`)) return;
-      await staffCommand('settleTable',{tableNo:id});
-      closeModal(); toast('ปิดโต๊ะแล้ว','success'); return loadData(true);
-    }
     if (action === 'menu-form') return menuForm(id);
     if (action === 'save-menu') {
       const name=(document.getElementById('mfName')?.value||'').trim();
@@ -1350,38 +1291,38 @@ document.addEventListener('click', async event => {
         useAddons:existing.useAddons!==false,
         soldOut:Boolean(existing.soldOut)
       };
-      await staffCommand('saveMenu',{item});
-      closeModal(); toast('บันทึกเมนูแล้ว','success'); return loadData(true);
+      await staffCommand('saveMenu',{item},'กำลังบันทึกเมนู...');
+      closeModal(); toast('บันทึกเมนูแล้ว','success'); return render();
     }
     if (action === 'soldout') {
-      await staffCommand('toggleSoldOut',{menuId:id,soldOut:button.dataset.value==='true'});
-      return loadData(true);
+      await staffCommand('toggleSoldOut',{menuId:id,soldOut:button.dataset.value==='true'},'กำลังอัปเดตสถานะเมนู...');
+      return render();
     }
     if (action === 'delete-menu') {
       if(!confirm('ยืนยันลบเมนูนี้?')) return;
-      await staffCommand('deleteMenu',{menuId:id}); return loadData(true);
+      await staffCommand('deleteMenu',{menuId:id},'กำลังลบเมนู...'); return render();
     }
     if (action === 'add-category') {
       const name=(document.getElementById('newCategory')?.value||'').trim();
       if(!name) return;
-      await staffCommand('saveCategories',{categories:[...new Set([...state.categories,name])]});
-      return loadData(true);
+      await staffCommand('saveCategories',{categories:[...new Set([...state.categories,name])]},'กำลังเพิ่มหมวดหมู่...');
+      return render();
     }
     if (action === 'remove-category') {
       const next=state.categories.filter(x=>x!==id);
       if(!next.length) return toast('ต้องมีอย่างน้อยหนึ่งหมวดหมู่','warn');
-      await staffCommand('saveCategories',{categories:next}); return loadData(true);
+      await staffCommand('saveCategories',{categories:next},'กำลังลบหมวดหมู่...'); return render();
     }
     if (action === 'add-addon') {
       const label=(document.getElementById('addonName')?.value||'').trim();
       const price=Math.max(0,Math.round(Number(document.getElementById('addonPrice')?.value||0)));
       if(!label) return toast('กรอกชื่อท็อปปิ้ง','warn');
-      await staffCommand('saveAddons',{addons:[...state.addons,{id:'a_'+crypto.randomUUID(),label,price}]});
-      return loadData(true);
+      await staffCommand('saveAddons',{addons:[...state.addons,{id:'a_'+crypto.randomUUID(),label,price}]},'กำลังเพิ่มท็อปปิ้ง...');
+      return render();
     }
     if (action === 'remove-addon') {
-      await staffCommand('saveAddons',{addons:state.addons.filter(a=>a.id!==id)});
-      return loadData(true);
+      await staffCommand('saveAddons',{addons:state.addons.filter(a=>a.id!==id)},'กำลังลบท็อปปิ้ง...');
+      return render();
     }
     if (action === 'save-inventory') {
       const name=(document.getElementById('invName')?.value||'').trim();
@@ -1393,10 +1334,10 @@ document.addEventListener('click', async event => {
         unit:(document.getElementById('invUnit')?.value||'ชิ้น').trim(),
         minQty:Number(document.getElementById('invMin')?.value||0)
       };
-      await staffCommand('saveInventory',{item}); return loadData(true);
+      await staffCommand('saveInventory',{item},'กำลังบันทึกสต็อก...'); return render();
     }
     if (action === 'delete-inventory') {
-      await staffCommand('deleteInventory',{inventoryId:id}); return loadData(true);
+      await staffCommand('deleteInventory',{inventoryId:id},'กำลังลบรายการสต็อก...'); return render();
     }
     if (action === 'save-settings') {
       const nextApi=(document.getElementById('cfgApi')?.value||'').trim();
@@ -1423,22 +1364,22 @@ document.addEventListener('click', async event => {
       if(secret) config.webhookSecret=secret;
       if(staff) config.staffPin=staff;
       if(manager) config.managerPin=manager;
-      await staffCommand('saveConfig',{config});
+      await staffCommand('saveConfig',{config},'กำลังบันทึกการตั้งค่าร้าน...');
       if(staff && staffRole!=='manager') sessionStorage.setItem(STORAGE.pin,staff);
       if(manager && staffRole==='manager') sessionStorage.setItem(STORAGE.pin,manager);
-      toast('บันทึกการตั้งค่าแล้ว','success'); return loadData(true);
+      toast('บันทึกการตั้งค่าแล้ว','success'); return render();
     }
     if (action === 'close-shift') {
       const pin=prompt('กรอกรหัส PIN ผู้จัดการเพื่อปิดกะ');
       if(!pin) return;
-      await staffCommand('closeShift',{pin:pin.trim()}); toast('ปิดกะแล้ว','success'); return loadData(true);
+      await staffCommand('closeShift',{pin:pin.trim()},'กำลังบันทึกปิดกะ...'); toast('ปิดกะแล้ว','success'); return render();
     }
     if (action === 'reset-queue') {
       const pin=prompt('กรอกรหัส PIN ผู้จัดการเพื่อล้างคิว');
       if(!pin) return;
       const resetSoldOut=confirm('ต้องการรีเซ็ตสถานะหมดวันนี้ด้วยหรือไม่?');
-      await staffCommand('resetQueue',{pin:pin.trim(),resetSoldOut});
-      clearSnapshot(); toast('ล้างคิวแล้ว','success'); return loadData(true);
+      await staffCommand('resetQueue',{pin:pin.trim(),resetSoldOut},'กำลังล้างคิว...');
+      clearSnapshot(); toast('ล้างคิวแล้ว','success'); return render();
     }
     if (action === 'print' || action === 'print-thermal') {
       const area=document.getElementById('receiptPrintArea');
@@ -1460,14 +1401,10 @@ document.addEventListener('input', event => {
   }
 });
 document.addEventListener('change', event => {
-  if(event.target.id==='checkoutType') {
-    customerOrderType=event.target.value;
-    const wrap=document.getElementById('checkoutTableWrap');
-    if(wrap) wrap.classList.toggle('hidden',customerOrderType!=='dine_in');
+  if(event.target.id==='posDiscount') {
+    posDiscount=Math.max(0,Math.round(Number(event.target.value||0)));
+    renderPosCartPanel();
   }
-  if(event.target.id==='posType') { posOrderType=event.target.value; render(); }
-  if(event.target.id==='posTable') posTableNo=event.target.value;
-  if(event.target.id==='posDiscount') posDiscount=Math.max(0,Math.round(Number(event.target.value||0)));
 });
 
 document.getElementById('modalRoot').addEventListener('click', event => {
@@ -1478,8 +1415,7 @@ document.getElementById('modalRoot').addEventListener('click', event => {
 });
 
 render();
-loadData(true);
-pollingTimer=setInterval(()=>loadData(false),6000);
+loadData(true, 'กำลังโหลดข้อมูลร้าน...');
 setInterval(()=>{
   if(!activeQrPaymentModal) return;
   const el=document.getElementById('qrCountdown');
