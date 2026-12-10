@@ -116,7 +116,8 @@ function esc(value) {
 }
 function money(value) {
   const n = Number(value || 0);
-  return Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, '');
+  if (!Number.isFinite(n)) return '0';
+  return String(Math.round(n));
 }
 function toast(message, type='info') {
   const box = document.getElementById('toastContainer');
@@ -541,17 +542,18 @@ function promptPayPayload(rawId, amount) {
     target = '01' + String(mobile.length).padStart(2,'0') + mobile;
   }
   const merchant = '0016A000000677010111' + target;
-  const amountStr = Number(amount || 0).toFixed(2);
+  const wholeAmount = Math.round(Number(amount || 0));
+  const amountStr = String(wholeAmount);
   const body = '00020101021229' + String(merchant.length).padStart(2,'0') +
     merchant + '5303764' +
-    (Number(amount) > 0 ? '54' + String(amountStr.length).padStart(2,'0') + amountStr : '') +
+    (wholeAmount > 0 ? '54' + String(amountStr.length).padStart(2,'0') + amountStr : '') +
     '5802TH6304';
   return body + crc16(body);
 }
 function openQr(order) {
   if (!order) return;
   activeQrPaymentModal = { id:order.id, expires:Date.now() + 5*60*1000 };
-  const amount = Number(order.total || 0);
+  const amount = Math.round(Number(order.total || 0));
   const promptpay = state.config.promptpayId || '';
   const payload = promptPayPayload(promptpay, amount);
   const qr = payload
@@ -568,7 +570,7 @@ function openQr(order) {
     ${promptpay ? `<div class="text-xs">พร้อมเพย์: ${esc(promptpay)}</div>` : ''}
     <div class="flex gap-2 justify-center">
       ${promptpay ? `<button data-act="copy" data-value="${esc(promptpay)}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกพร้อมเพย์</button>` : ''}
-      <button data-act="copy" data-value="${amount.toFixed(2)}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกยอด</button>
+      <button data-act="copy" data-value="${amount}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกยอด</button>
     </div>
     <button data-act="check-payment" data-id="${esc(order.id)}" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm">ตรวจสอบการชำระเงิน</button>
     <button data-act="close-qr" class="w-full py-2 rounded-xl bg-slate-100 text-sm">ปิด</button>
@@ -644,7 +646,6 @@ async function openReceipt(orderId) {
       </td><td class="text-right text-xs">฿${money(Number(item.price || 0) * Number(item.qty || 1))}</td>
     </tr>`).join('')}</tbody></table>
     ${Number(order.discount || 0) ? `<div class="flex justify-between text-xs"><span>ส่วนลด</span><span>-฿${money(order.discount)}</span></div>` : ''}
-    ${Number(order.qrAdjustment || 0) ? `<div class="flex justify-between text-xs"><span>ปรับยอด QR</span><span>฿${money(order.qrAdjustment)}</span></div>` : ''}
     <div class="flex justify-between font-bold border-t pt-2"><span>ยอดสุทธิ</span><span>฿${money(order.total)}</span></div>
     <div class="flex justify-between text-xs"><span>${order.payStatus === 'paid' ? 'ชำระแล้ว' : 'รอชำระ'}</span><span>${order.payMethod === 'qr' ? 'QR/โอน' : 'เงินสด'}</span></div>
   </div>`;
@@ -742,7 +743,7 @@ async function cancelOrder(id) {
 function posView() {
   const tables = state.config.tablesList || [];
   const subtotal = posCart.reduce((s,x) => s + Number(x.price || 0) * Number(x.qty || 1), 0);
-  const net = Math.max(0, subtotal - Number(posDiscount || 0));
+  const net = Math.max(0, Math.round(subtotal - Number(posDiscount || 0)));
 
   return `<div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
     <div class="lg:col-span-2 space-y-4">
@@ -801,7 +802,7 @@ function posView() {
         </div>`).join('') || '<div class="text-xs text-slate-400 text-center">ยังไม่มีรายการ</div>'}
       </div>
       <label class="flex justify-between text-xs items-center">ส่วนลด (บาท)
-        <input id="posDiscount" type="number" min="0" value="${Number(posDiscount||0)}" class="w-24 border rounded p-1 text-right">
+        <input id="posDiscount" type="number" min="0" step="1" value="${Math.round(Number(posDiscount||0))}" class="w-24 border rounded p-1 text-right">
       </label>
       <div class="flex justify-between border-t pt-2 font-bold"><span>ยอดสุทธิ</span><span>฿${money(net)}</span></div>
       <div class="grid grid-cols-2 gap-2">
@@ -816,14 +817,14 @@ function addPosItem(id) {
   if (!menu || menu.soldOut) return;
   const found = posCart.find(item => item.menuId === menu.id);
   if (found) found.qty++;
-  else posCart.push({ menuId:menu.id, name:menu.name, price:Number(menu.price||0), qty:1, addons:[], spicy:'', note:'' });
+  else posCart.push({ menuId:menu.id, name:menu.name, price:Math.round(Number(menu.price||0)), qty:1, addons:[], spicy:'', note:'' });
   render();
 }
 async function submitPos(payMethod) {
   if (!posCart.length) return;
   const type = document.getElementById('posType')?.value || posOrderType;
   const table = document.getElementById('posTable')?.value || posTableNo;
-  const discount = Math.max(0, Number(document.getElementById('posDiscount')?.value || 0));
+  const discount = Math.max(0, Math.round(Number(document.getElementById('posDiscount')?.value || 0)));
   const name = (document.getElementById('posName')?.value || '').trim() ||
     (type === 'dine_in' ? `โต๊ะ ${table}` : 'ลูกค้าหน้าร้าน');
 
@@ -865,7 +866,7 @@ function menuAdminView() {
         </div>
         <div class="space-y-2">
           <h3 class="font-semibold text-sm">ท็อปปิ้งกลาง</h3>
-          <div class="flex gap-1"><input id="addonName" class="border rounded p-2 text-xs flex-1" placeholder="ชื่อ"><input id="addonPrice" type="number" class="border rounded p-2 text-xs w-20" placeholder="ราคา"><button data-act="add-addon" class="bg-emerald-600 text-white rounded px-2 text-xs">เพิ่ม</button></div>
+          <div class="flex gap-1"><input id="addonName" class="border rounded p-2 text-xs flex-1" placeholder="ชื่อ"><input id="addonPrice" type="number" step="1" class="border rounded p-2 text-xs w-20" placeholder="ราคา"><button data-act="add-addon" class="bg-emerald-600 text-white rounded px-2 text-xs">เพิ่ม</button></div>
           ${state.addons.map(a=>`<div class="flex justify-between text-xs py-1">${esc(a.label)} (+฿${money(a.price)})<button data-act="remove-addon" data-id="${esc(a.id)}" class="text-rose-600">ลบ</button></div>`).join('')}
         </div>
       </div>
@@ -888,12 +889,12 @@ function menuAdminView() {
 }
 function menuForm(id='') {
   const menu = state.menu.find(m=>String(m.id)===String(id)) || {};
-  const custom = (menu.customAddons || []).map(a=>`${a.label}:${a.price}`).join(', ');
+  const custom = (menu.customAddons || []).map(a=>`${a.label}:${Math.round(Number(a.price||0))}`).join(', ');
   openModal(`<div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-3 max-h-[90vh] overflow-y-auto">
     <div class="flex justify-between"><b>${menu.id?'แก้ไขเมนู':'เพิ่มเมนู'}</b><button data-act="close">✕</button></div>
     <input id="mfName" value="${esc(menu.name||'')}" class="w-full border rounded p-2 text-sm" placeholder="ชื่อเมนู">
     <div class="grid grid-cols-2 gap-2">
-      <input id="mfPrice" type="number" value="${Number(menu.price??60)}" class="border rounded p-2 text-sm" placeholder="ราคา">
+      <input id="mfPrice" type="number" step="1" value="${Math.round(Number(menu.price??60))}" class="border rounded p-2 text-sm" placeholder="ราคา">
       <select id="mfCategory" class="border rounded p-2 text-sm">${state.categories.map(c=>`<option ${menu.category===c?'selected':''}>${esc(c)}</option>`).join('')}</select>
     </div>
     <div class="grid grid-cols-2 gap-2">
@@ -915,7 +916,7 @@ function parseCustomAddons(text) {
   return String(text||'').split(',').map((part,index)=>{
     const i=part.lastIndexOf(':');
     const label=(i<0?part:part.slice(0,i)).trim();
-    const price=i<0?0:Number(part.slice(i+1).trim()||0);
+    const price=i<0?0:Math.round(Number(part.slice(i+1).trim()||0));
     return { id:`ca_${index}`, label, price:Math.max(0,price) };
   }).filter(x=>x.label);
 }
@@ -1036,7 +1037,7 @@ document.addEventListener('click', async event => {
         return s+Number(addon?.price||0);
       },0);
       cart.push({
-        menuId:item.id, name:item.name, price:Number(item.price||0)+extra,
+        menuId:item.id, name:item.name, price:Math.round(Number(item.price||0)+extra),
         qty, spicy:document.querySelector('input[name="spicy"]:checked')?.value||'',
         addons:addons.map(x=>x.value),
         note:(document.getElementById('itemNote')?.value||'').trim()
@@ -1131,7 +1132,7 @@ document.addEventListener('click', async event => {
       const item={
         id:id||('m_'+crypto.randomUUID()),
         name,
-        price:Math.max(0,Number(document.getElementById('mfPrice')?.value||0)),
+        price:Math.max(0,Math.round(Number(document.getElementById('mfPrice')?.value||0))),
         category:document.getElementById('mfCategory')?.value||'จานหลัก',
         emoji:document.getElementById('mfEmoji')?.value||'🍽️',
         imageUrl:document.getElementById('mfImage')?.value||'',
@@ -1169,7 +1170,7 @@ document.addEventListener('click', async event => {
     }
     if (action === 'add-addon') {
       const label=(document.getElementById('addonName')?.value||'').trim();
-      const price=Math.max(0,Number(document.getElementById('addonPrice')?.value||0));
+      const price=Math.max(0,Math.round(Number(document.getElementById('addonPrice')?.value||0)));
       if(!label) return toast('กรอกชื่อท็อปปิ้ง','warn');
       await staffCommand('saveAddons',{addons:[...state.addons,{id:'a_'+crypto.randomUUID(),label,price}]});
       return loadData(true);
@@ -1262,7 +1263,7 @@ document.addEventListener('change', event => {
   }
   if(event.target.id==='posType') { posOrderType=event.target.value; render(); }
   if(event.target.id==='posTable') posTableNo=event.target.value;
-  if(event.target.id==='posDiscount') posDiscount=Math.max(0,Number(event.target.value||0));
+  if(event.target.id==='posDiscount') posDiscount=Math.max(0,Math.round(Number(event.target.value||0)));
 });
 
 document.getElementById('modalRoot').addEventListener('click', event => {
