@@ -3,2220 +3,1287 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ระบบสั่งอาหารและออกใบเสร็จ QR + POS</title>
+  <title>ระบบสั่งอาหารและ POS</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
   <style>
-    body {
-      font-family: 'Prompt', sans-serif;
-      background-color: #f8fafc;
-      color: #0f172a;
-    }
-    .no-scrollbar::-webkit-scrollbar { display: none; }
-    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    body { font-family: Prompt, sans-serif; background:#f8fafc; color:#0f172a; }
+    .no-scrollbar::-webkit-scrollbar { display:none; }
+    .no-scrollbar { scrollbar-width:none; -ms-overflow-style:none; }
     @media print {
-      body * { visibility: hidden !important; }
-      #modalRoot, #toastContainer, .no-print { display: none !important; }
+      body * { visibility:hidden !important; }
+      #receiptPrintArea, #receiptPrintArea * { visibility:visible !important; }
       #receiptPrintArea {
-        display: block !important;
-        visibility: visible !important;
-        position: fixed !important;
-        left: 0 !important;
-        top: 0 !important;
-        width: 100% !important;
-        max-width: 100% !important;
-        margin: 0 !important;
-        padding: 12px !important;
-        background: #ffffff !important;
-        box-shadow: none !important;
+        display:block !important; position:fixed !important; left:0 !important; top:0 !important;
+        width:100% !important; max-width:100% !important; padding:12px !important;
+        background:#fff !important; box-shadow:none !important;
       }
-      #receiptPrintArea.thermal-mode {
-        width: 80mm !important;
-        max-width: 80mm !important;
-        padding: 4mm !important;
-        font-size: 11px !important;
-      }
-      #receiptPrintArea * {
-        visibility: visible !important;
-      }
+      #receiptPrintArea.thermal-mode { width:80mm !important; max-width:80mm !important; padding:4mm !important; font-size:11px !important; }
+      #modalRoot, #toastContainer, .no-print { display:none !important; }
     }
   </style>
 </head>
 <body class="min-h-screen flex flex-col">
   <div id="toastContainer" class="fixed top-4 right-4 z-[999] flex flex-col gap-2 pointer-events-none"></div>
 
-  <!-- แถบนำทางเฉพาะตอนปลดล็อกโหมดร้าน/POS -->
   <header id="staffHeaderBar" class="hidden bg-white border-b border-slate-200 sticky top-0 z-40 shadow-sm no-print">
     <div class="max-w-7xl mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
-      <div class="flex items-center gap-2.5">
-        <div id="staffHeaderLogo" class="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center text-lg font-bold overflow-hidden">🍽️</div>
+      <div class="flex items-center gap-2">
+        <div id="staffHeaderLogo" class="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center text-lg">🍽️</div>
         <div>
-          <div id="staffHeaderTitle" class="text-sm font-bold text-slate-900">ครัวป่าแอนฟิลด์</div>
-          <div id="staffRoleBadge" class="text-[11px] text-emerald-700 font-medium">โหมดร้าน/POS</div>
+          <div id="staffHeaderTitle" class="text-sm font-bold">ร้านอาหาร</div>
+          <div id="staffRoleBadge" class="text-[11px] text-emerald-700">โหมดร้าน</div>
         </div>
       </div>
-
-      <div class="flex items-center gap-2">
-        <button onclick="fetchLatestFromServer(true)" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium transition">รีเฟรชข้อมูล</button>
-        <button id="soundToggleBtn" onclick="toggleSoundAlert()" class="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-medium transition">🔔 เสียง: เปิด</button>
-        <button onclick="lockStaffMode()" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition">🔒 ล็อกโหมดร้าน</button>
+      <div class="flex gap-2">
+        <button data-act="refresh" class="px-3 py-1.5 rounded-xl bg-slate-100 text-xs">รีเฟรชข้อมูล</button>
+        <button id="soundToggleBtn" data-act="sound" class="px-3 py-1.5 rounded-xl bg-amber-50 border text-xs">🔔 เสียง: เปิด</button>
+        <button data-act="lock" class="px-3 py-1.5 rounded-xl bg-rose-600 text-white text-xs">ล็อกโหมดร้าน</button>
       </div>
     </div>
-    <div id="mainNavTabs" class="max-w-7xl mx-auto px-4 border-t border-slate-100 flex gap-1 overflow-x-auto no-scrollbar"></div>
+    <nav id="mainNavTabs" class="max-w-7xl mx-auto px-4 border-t flex gap-1 overflow-x-auto no-scrollbar"></nav>
   </header>
 
   <main id="appRoot" class="flex-1 w-full no-print"></main>
-
   <div id="modalRoot" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4"></div>
+  <div id="receiptPrintArea" class="hidden max-w-md mx-auto bg-white p-6"></div>
 
-  <div id="receiptPrintArea" class="hidden max-w-md mx-auto bg-white p-6 rounded-2xl border border-slate-200"></div>
+<script>
+'use strict';
 
-  <script>
-    const DEFAULT_APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxycC4M3ZIHLZXiVNPZuTyTbJzTaQ0yxybgfKNeTg3TE2Hckn1vyHvTg39dokPKnUmk0g/exec';
-    const API_URL_STORAGE_KEY = 'thai_food_gas_url_v3';
-    const STAFF_UNLOCK_KEY = 'thai_food_staff_unlocked_v3';
-    const STAFF_PIN_SESSION_KEY = 'thai_food_staff_pin_v3';
-    const STAFF_ROLE_SESSION_KEY = 'thai_food_staff_role_v3';
-    const SOUND_ENABLED_KEY = 'thai_food_sound_enabled_v3';
-    const ACTIVE_TAB_KEY = 'thai_food_active_tab_v3';
-    const LAST_CUST_ORDER_KEY = 'thai_food_last_cust_order_v3';
-    const LAST_CUST_ORDER_DATA_KEY = 'thai_food_last_cust_order_data_v3';
-    const MAX_CUSTOMER_ITEMS_PER_ORDER = 15;
+const DEFAULT_APPS_SCRIPT_URL =
+  'https://script.google.com/macros/s/AKfycbxycC4M3ZIHLZXiVNPZuTyTbJzTaQ0yxybgfKNeTg3TE2Hckn1vyHvTg39dokPKnUmk0g/exec';
 
-    let soundEnabled = localStorage.getItem(SOUND_ENABLED_KEY) !== '0';
-    let lastKnownOrderCount = -1;
-    let lastCustomerOrderStatus = '';
-    let audioCtx = null;
+const STORAGE = {
+  api: 'thai_food_api_url_v4',
+  unlocked: 'thai_food_staff_unlocked_v4',
+  pin: 'thai_food_staff_pin_v4',
+  role: 'thai_food_staff_role_v4',
+  tab: 'thai_food_active_tab_v4',
+  sound: 'thai_food_sound_enabled_v4',
+  orderId: 'thai_food_customer_order_id_v4',
+  orderData: 'thai_food_customer_order_data_v4'
+};
 
-    let state = {
-      config: {
-        shopName: 'ครัวป่าแอนฟิลด์',
-        receiverName: '',
-        shopTaxId: '',
-        shopAddress: '',
-        shopPhone: 'สาขาบางวัว',
-        bankName: 'ธนาคารกสิกรไทย',
-        bankAccountName: '',
-        bankAccountNo: '',
-        logoDataUrl: '',
-        bannerImageUrl: '',
-        qrImageUrl: '',
-        signatureImageUrl: '',
-        promptpayId: '0812345678',
-        webhookSecret: '',
-        tablesList: ['T01', 'T02', 'T03', 'T04', 'T05', 'T06', 'T07', 'T08'],
-        spicyEnabled: true,
-        spicyOptions: ['ไม่เผ็ด', 'เผ็ดน้อย', 'เผ็ดกลาง', 'เผ็ดมาก']
-      },
-      categories: ['เมนูดังขายดี', 'จานหลัก', 'ก๋วยเตี๋ยว', 'ของทานเล่น', 'เครื่องดื่ม'],
-      menu: [],
-      menuOrder: [],
-      addons: [],
-      inventory: [],
-      shiftReports: [],
-      cancelledOrders: [],
-      orders: []
-    };
+const MAX_QTY = 15;
+let soundEnabled = localStorage.getItem(STORAGE.sound) !== '0';
+let staffUnlocked = sessionStorage.getItem(STORAGE.unlocked) === '1';
+let staffRole = sessionStorage.getItem(STORAGE.role) || '';
+let activeTab = localStorage.getItem(STORAGE.tab) || 'customer';
+let state = {
+  config: {
+    shopName: 'ครัวป่าแอนฟิลด์',
+    tablesList: ['T01','T02','T03','T04','T05','T06','T07','T08'],
+    spicyEnabled: true,
+    spicyOptions: ['ไม่เผ็ด','เผ็ดน้อย','เผ็ดกลาง','เผ็ดมาก']
+  },
+  categories: [],
+  menu: [],
+  menuOrder: [],
+  addons: [],
+  inventory: [],
+  orders: [],
+  shiftReports: [],
+  cancelledOrders: []
+};
 
-    let activeTab = localStorage.getItem(ACTIVE_TAB_KEY) || 'customer';
-    let selectedCategory = 'ทั้งหมด';
-    let staffOrderFilter = 'all';
-    let searchQuery = '';
-    let searchBoxOpen = false;
-    let customerNamePrefill = '';
-    let customerOrderTypePrefill = 'pickup';
-    let cart = [];
-    let posCart = [];
-    let posOrderType = 'pickup';
-    let posTableNo = 'T01';
-    let posDiscount = 0;
-    let staffUnlocked = sessionStorage.getItem(STAFF_UNLOCK_KEY) === '1';
-    let staffRole = sessionStorage.getItem(STAFF_ROLE_SESSION_KEY) || '';
-    let titleTapCount = 0;
-    let titleTapTimer = null;
-    let pollingTimer = null;
-    let countdownTimer = null;
-    let activeQrPaymentModal = null;
+let cart = [];
+let posCart = [];
+let selectedCategory = 'ทั้งหมด';
+let searchQuery = '';
+let customerName = '';
+let customerOrderType = 'pickup';
+let customerTableNo = '';
+let posOrderType = 'pickup';
+let posTableNo = 'T01';
+let posDiscount = 0;
+let staffOrderFilter = 'all';
+let activeQrPaymentModal = null;
+let pollingTimer = null;
+let audioCtx = null;
+let lastOrderCount = -1;
 
-    function formatMoney(val) {
-      const num = Number(val || 0);
-      if (Number.isInteger(num)) return String(num);
-      return num.toFixed(2).replace(/\.?0+$/, '');
+function apiUrl() {
+  return (localStorage.getItem(STORAGE.api) || DEFAULT_APPS_SCRIPT_URL).trim();
+}
+function staffPin() {
+  return sessionStorage.getItem(STORAGE.pin) || '';
+}
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({
+    '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+  })[ch]);
+}
+function money(value) {
+  const n = Number(value || 0);
+  return Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, '');
+}
+function toast(message, type='info') {
+  const box = document.getElementById('toastContainer');
+  const el = document.createElement('div');
+  const colors = {
+    info:'bg-slate-900', success:'bg-emerald-600',
+    warn:'bg-amber-600', error:'bg-rose-600'
+  };
+  el.className = `px-4 py-2.5 rounded-xl shadow-lg text-sm text-white ${colors[type] || colors.info}`;
+  el.textContent = message;
+  box.appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+}
+function openModal(html) {
+  const modal = document.getElementById('modalRoot');
+  modal.innerHTML = html;
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+}
+function closeModal() {
+  const modal = document.getElementById('modalRoot');
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+  modal.innerHTML = '';
+}
+function getSnapshot(id) {
+  try {
+    const data = JSON.parse(localStorage.getItem(STORAGE.orderData) || 'null');
+    return data && (!id || data.id === id) ? data : null;
+  } catch (_) { return null; }
+}
+function saveSnapshot(order) {
+  if (!order?.id) return;
+  try {
+    localStorage.setItem(STORAGE.orderId, order.id);
+    localStorage.setItem(STORAGE.orderData, JSON.stringify(order));
+  } catch (_) {
+    toast('บันทึกข้อมูลคิวในเครื่องไม่ได้ กรุณาเก็บข้อมูลบิลไว้', 'warn');
+  }
+}
+function clearSnapshot() {
+  localStorage.removeItem(STORAGE.orderId);
+  localStorage.removeItem(STORAGE.orderData);
+}
+function sessionPin() { return staffPin(); }
+
+async function postApi(payload) {
+  const response = await fetch(apiUrl(), {
+    method: 'POST',
+    headers: { 'Content-Type':'text/plain;charset=utf-8' },
+    body: JSON.stringify(payload)
+  });
+  const json = await response.json();
+  if (!json || !json.ok) throw new Error(json?.error || 'คำสั่งไม่สำเร็จ');
+  if (json.data) applyData(json.data);
+  return json;
+}
+async function staffCommand(action, payload={}) {
+  return postApi({ ...payload, action, pin: payload.pin || sessionPin() });
+}
+async function loadData(forceRender=false) {
+  try {
+    let json;
+    if (staffUnlocked && sessionPin()) {
+      json = await postApi({ action:'getStaffState', pin:sessionPin() });
+    } else {
+      const res = await fetch(`${apiUrl()}?t=${Date.now()}`, { cache:'no-store' });
+      json = await res.json();
     }
-
-    function escapeHtml(str) {
-      return String(str ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
+    if (json?.ok && json.data) {
+      applyData(json.data);
+      if (forceRender) render();
     }
+  } catch (_) {
+    if (forceRender) toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาตรวจ URL', 'error');
+  }
+}
+function applyData(data) {
+  if (!data || typeof data !== 'object') return;
+  if (Array.isArray(data.orders)) {
+    if (lastOrderCount >= 0 && data.orders.length > lastOrderCount) beep();
+    lastOrderCount = data.orders.length;
+    state.orders = data.orders;
+  }
+  if (data.config) state.config = { ...state.config, ...data.config };
+  ['categories','menu','menuOrder','addons','inventory','shiftReports','cancelledOrders']
+    .forEach(key => { if (Array.isArray(data[key])) state[key] = data[key]; });
 
-    async function copyTextHelper(text, successMsg) {
-      try {
-        await navigator.clipboard.writeText(String(text || ''));
-        showToast(successMsg || 'คัดลอกแล้ว', 'success');
-      } catch (e) {
-        showToast('ไม่สามารถคัดลอกอัตโนมัติได้', 'warn');
-      }
-    }
+  const id = localStorage.getItem(STORAGE.orderId);
+  if (id) {
+    const order = state.orders.find(item => item.id === id);
+    if (order) saveSnapshot({ ...(getSnapshot(id) || {}), ...order });
+  }
+}
+async function verifyPin() {
+  const pin = prompt('กรอกรหัส PIN พนักงานหรือผู้จัดการ');
+  if (pin === null || !pin.trim()) return;
+  try {
+    const result = await postApi({ action:'verifyPin', pin:pin.trim() });
+    staffUnlocked = true;
+    staffRole = result.role || 'staff';
+    sessionStorage.setItem(STORAGE.pin, pin.trim());
+    sessionStorage.setItem(STORAGE.role, staffRole);
+    sessionStorage.setItem(STORAGE.unlocked, '1');
+    activeTab = 'staff';
+    localStorage.setItem(STORAGE.tab, activeTab);
+    await loadData(true);
+    render();
+    toast('เข้าสู่โหมดร้านแล้ว', 'success');
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+function lockStaff() {
+  staffUnlocked = false;
+  staffRole = '';
+  sessionStorage.removeItem(STORAGE.unlocked);
+  sessionStorage.removeItem(STORAGE.pin);
+  sessionStorage.removeItem(STORAGE.role);
+  activeTab = 'customer';
+  localStorage.setItem(STORAGE.tab, activeTab);
+  render();
+}
+function beep() {
+  if (!soundEnabled) return;
+  try {
+    audioCtx ||= new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(880, audioCtx.currentTime);
+    osc.frequency.setValueAtTime(1174, audioCtx.currentTime + .12);
+    gain.gain.setValueAtTime(.12, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(.001, audioCtx.currentTime + .35);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(); osc.stop(audioCtx.currentTime + .36);
+  } catch (_) {}
+}
+function toggleSound() {
+  soundEnabled = !soundEnabled;
+  localStorage.setItem(STORAGE.sound, soundEnabled ? '1' : '0');
+  renderHeader();
+  if (soundEnabled) beep();
+}
 
-    function buildPromptPayPayload(rawId, amount) {
-      const digits = String(rawId || '').replace(/\D/g, '');
-      if (!digits) return '';
-      let targetField = '';
-      if (digits.length >= 13) {
-        targetField = '0213' + digits;
-      } else {
-        const mobile = digits.startsWith('0') ? '0066' + digits.slice(1) : (digits.startsWith('66') ? '00' + digits : '0066' + digits);
-        targetField = '01' + String(mobile.length).padStart(2, '0') + mobile;
-      }
-      const merchantInfo = '0016A000000677010111' + targetField;
-      const amtStr = Number(amount || 0).toFixed(2);
-      const body =
-        '000201' +
-        '010212' +
-        '29' + String(merchantInfo.length).padStart(2, '0') + merchantInfo +
-        '5303764' +
-        (Number(amount || 0) > 0 ? '54' + String(amtStr.length).padStart(2, '0') + amtStr : '') +
-        '5802TH' +
-        '6304';
+/* ------------------------------- Navigation ------------------------------ */
 
-      let crc = 0xFFFF;
-      for (let i = 0; i < body.length; i++) {
-        crc ^= body.charCodeAt(i) << 8;
-        for (let b = 0; b < 8; b++) {
-          crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) : (crc << 1);
-          crc &= 0xFFFF;
-        }
-      }
-      return body + crc.toString(16).toUpperCase().padStart(4, '0');
-    }
+function renderHeader() {
+  const header = document.getElementById('staffHeaderBar');
+  if (!staffUnlocked) { header.classList.add('hidden'); return; }
+  header.classList.remove('hidden');
 
-    function getDynamicQrImageUrl(promptpayId, amount, fallbackUrl) {
-      const payload = buildPromptPayPayload(promptpayId, amount);
-      if (payload) {
-        return 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=' + encodeURIComponent(payload);
-      }
-      return fallbackUrl || '';
-    }
+  document.getElementById('staffHeaderTitle').textContent =
+    state.config.shopName || 'ร้านอาหาร';
+  document.getElementById('staffRoleBadge').textContent =
+    staffRole === 'manager' ? 'ผู้จัดการ • POS & ตั้งค่า' : 'พนักงาน • คิวครัว & POS';
 
-    function saveCustomerOrderSnapshot(orderObj) {
-      if (!orderObj || !orderObj.id) return;
-      localStorage.setItem(LAST_CUST_ORDER_KEY, orderObj.id);
-      try {
-        localStorage.setItem(LAST_CUST_ORDER_DATA_KEY, JSON.stringify(orderObj));
-      } catch (e) {}
-    }
+  const logo = document.getElementById('staffHeaderLogo');
+  logo.innerHTML = state.config.logoDataUrl
+    ? `<img src="${esc(state.config.logoDataUrl)}" class="w-full h-full object-cover" alt="โลโก้">`
+    : '🍽️';
 
-    function clearCustomerOrderSnapshot() {
-      localStorage.removeItem(LAST_CUST_ORDER_KEY);
-      localStorage.removeItem(LAST_CUST_ORDER_DATA_KEY);
-      lastCustomerOrderStatus = '';
-    }
+  document.getElementById('soundToggleBtn').textContent =
+    soundEnabled ? '🔔 เสียง: เปิด' : '🔕 เสียง: ปิด';
 
-    function getCustomerOrderSnapshot(orderId) {
-      try {
-        const raw = localStorage.getItem(LAST_CUST_ORDER_DATA_KEY);
-        if (!raw) return null;
-        const parsed = JSON.parse(raw);
-        if (!orderId || parsed.id === orderId) return parsed;
-      } catch (e) {}
-      return null;
-    }
+  const tabs = [
+    ['customer','หน้าร้านลูกค้า'],
+    ['staff','คิวครัว'],
+    ['pos','POS / โต๊ะ'],
+    ['menu_admin','เมนู / สต็อก'],
+    ['settings','ตั้งค่าร้าน']
+  ];
 
-    function showToast(msg, type = 'info') {
-      const box = document.getElementById('toastContainer');
-      const el = document.createElement('div');
-      const colorMap = {
-        info: 'bg-slate-900 text-white',
-        success: 'bg-emerald-600 text-white',
-        warn: 'bg-amber-600 text-white',
-        error: 'bg-rose-600 text-white'
-      };
-      el.className = `px-4 py-2.5 rounded-xl shadow-lg text-sm font-medium pointer-events-auto transition ${colorMap[type] || colorMap.info}`;
-      el.textContent = msg;
-      box.appendChild(el);
-      setTimeout(() => {
-        el.style.opacity = '0';
-        setTimeout(() => el.remove(), 250);
-      }, 2800);
-    }
+  document.getElementById('mainNavTabs').innerHTML = tabs.map(([id,label]) =>
+    `<button data-act="tab" data-id="${id}" class="px-4 py-2.5 text-sm border-b-2 whitespace-nowrap ${
+      activeTab === id ? 'border-emerald-600 text-emerald-700' : 'border-transparent text-slate-500'
+    }">${esc(label)}</button>`
+  ).join('');
+}
+function switchTab(tab) {
+  if (tab !== 'customer' && !staffUnlocked) { verifyPin(); return; }
+  activeTab = tab;
+  localStorage.setItem(STORAGE.tab, tab);
+  render();
+}
+function render() {
+  renderHeader();
+  const root = document.getElementById('appRoot');
+  if (activeTab === 'staff' && staffUnlocked) root.innerHTML = `<div class="max-w-7xl mx-auto px-4 py-5">${staffView()}</div>`;
+  else if (activeTab === 'pos' && staffUnlocked) root.innerHTML = `<div class="max-w-7xl mx-auto px-4 py-5">${posView()}</div>`;
+  else if (activeTab === 'menu_admin' && staffUnlocked) root.innerHTML = `<div class="max-w-7xl mx-auto px-4 py-5">${menuAdminView()}</div>`;
+  else if (activeTab === 'settings' && staffUnlocked) root.innerHTML = `<div class="max-w-7xl mx-auto px-4 py-5">${settingsView()}</div>`;
+  else root.innerHTML = customerView();
+}
 
-    function playNewOrderBeep() {
-      if (!soundEnabled) return;
-      try {
-        if (!audioCtx) {
-          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        }
-        if (audioCtx.state === 'suspended') {
-          audioCtx.resume();
-        }
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(880, audioCtx.currentTime);
-        osc.frequency.setValueAtTime(1174.66, audioCtx.currentTime + 0.12);
-        gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.35);
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start();
-        osc.stop(audioCtx.currentTime + 0.36);
-      } catch (e) {}
-    }
+/* ------------------------------- Customer -------------------------------- */
 
-    function toggleSoundAlert() {
-      soundEnabled = !soundEnabled;
-      localStorage.setItem(SOUND_ENABLED_KEY, soundEnabled ? '1' : '0');
-      updateSoundButtonUi();
-      if (soundEnabled) playNewOrderBeep();
-      showToast(soundEnabled ? 'เปิดเสียงแจ้งเตือนออเดอร์ใหม่แล้ว' : 'ปิดเสียงแจ้งเตือนแล้ว');
-    }
+function sortedMenu() {
+  const items = [...state.menu];
+  const order = state.menuOrder || [];
+  if (!order.length) return items;
+  const index = Object.fromEntries(order.map((id,i) => [id,i]));
+  return items.sort((a,b) => (index[a.id] ?? 9999) - (index[b.id] ?? 9999));
+}
+function visibleMenu() {
+  return sortedMenu().filter(item => item.available !== false &&
+    (!searchQuery || `${item.name} ${item.desc || ''}`.toLowerCase().includes(searchQuery.toLowerCase())) &&
+    (selectedCategory === 'ทั้งหมด' || item.category === selectedCategory));
+}
+function customerView() {
+  const cfg = state.config || {};
+  const categories = ['ทั้งหมด', ...(state.categories || [])];
+  const items = visibleMenu();
+  const total = cart.reduce((s,x) => s + Number(x.price || 0) * Number(x.qty || 1), 0);
+  const qty = cart.reduce((s,x) => s + Number(x.qty || 1), 0);
+  const orderId = localStorage.getItem(STORAGE.orderId) || '';
+  const snapshot = orderId ? getSnapshot(orderId) : null;
+  const current = state.orders.find(o => o.id === orderId) || snapshot;
 
-    function updateSoundButtonUi() {
-      const btn = document.getElementById('soundToggleBtn');
-      if (!btn) return;
-      btn.textContent = soundEnabled ? '🔔 เสียง: เปิด' : '🔕 เสียง: ปิด';
-    }
-
-    function getApiUrl() {
-      return (localStorage.getItem(API_URL_STORAGE_KEY) || DEFAULT_APPS_SCRIPT_URL || '').trim();
-    }
-
-    function getSessionStaffPin() {
-      return (sessionStorage.getItem(STAFF_PIN_SESSION_KEY) || '').trim();
-    }
-
-    function isUserEditingForm() {
-      const active = document.activeElement;
-      if (!active) return false;
-      const tag = active.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-      const modal = document.getElementById('modalRoot');
-      return modal && !modal.classList.contains('hidden');
-    }
-
-    function compressImageFileToDataUrl(file, maxSize = 320, quality = 0.65) {
-      return new Promise((resolve, reject) => {
-        if (!file || !file.type.startsWith('image/')) {
-          reject(new Error('กรุณาเลือกไฟล์รูปภาพ'));
-          return;
-        }
-        const reader = new FileReader();
-        reader.onload = () => {
-          const img = new Image();
-          img.onload = () => {
-            let w = img.width;
-            let h = img.height;
-            if (w > maxSize || h > maxSize) {
-              if (w > h) {
-                h = Math.round((h * maxSize) / w);
-                w = maxSize;
-              } else {
-                w = Math.round((w * maxSize) / h);
-                h = maxSize;
-              }
-            }
-            const canvas = document.createElement('canvas');
-            canvas.width = w;
-            canvas.height = h;
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(img, 0, 0, w, h);
-            const result = canvas.toDataURL('image/jpeg', quality);
-            if (result.length > 42000) {
-              reject(new Error('รูปภาพมีขนาดข้อมูลยาวเกินขีดจำกัดของ Google Sheets กรุณาใช้ลิงก์รูปภาพแทน'));
-              return;
-            }
-            resolve(result);
-          };
-          img.onerror = () => reject(new Error('ไม่สามารถอ่านรูปภาพได้'));
-          img.src = reader.result;
-        };
-        reader.onerror = () => reject(new Error('เกิดข้อผิดพลาดในการเปิดไฟล์'));
-        reader.readAsDataURL(file);
-      });
-    }
-
-    async function handleImageUploadToInput(fileInput, targetInputId, maxSize = 320) {
-      const file = fileInput?.files?.[0];
-      if (!file) return;
-      try {
-        const dataUrl = await compressImageFileToDataUrl(file, maxSize, 0.65);
-        const inp = document.getElementById(targetInputId);
-        if (inp) inp.value = dataUrl;
-        showToast('เตรียมรูปภาพเรียบร้อย กดบันทึกเพื่อยืนยัน', 'success');
-      } catch (err) {
-        showToast(err.message || 'อัปโหลดรูปไม่สำเร็จ', 'error');
-      }
-    }
-
-    async function handleShopTitleTap() {
-      titleTapCount += 1;
-      clearTimeout(titleTapTimer);
-      titleTapTimer = setTimeout(() => { titleTapCount = 0; }, 3000);
-
-      if (titleTapCount >= 5) {
-        titleTapCount = 0;
-        if (staffUnlocked) {
-          lockStaffMode();
-          return;
-        }
-        await promptAndVerifyStaffPin();
-      }
-    }
-
-    async function promptAndVerifyStaffPin() {
-      const pin = window.prompt('กรอกรหัส PIN พนักงานหรือผู้จัดการ เพื่อเปิดโหมดร้าน/POS:');
-      if (pin === null) return;
-      const cleanPin = pin.trim();
-      if (!cleanPin) return;
-
-      const apiUrl = getApiUrl();
-      if (!apiUrl) {
-        showToast('กรุณาตั้งค่า URL ของ Google Apps Script ก่อนยืนยัน PIN', 'warn');
-        activeTab = 'settings';
-        localStorage.setItem(ACTIVE_TAB_KEY, activeTab);
-        renderAll();
-        return;
-      }
-
-      try {
-        const res = await fetch(apiUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ action: 'verifyPin', pin: cleanPin })
-        });
-        const json = await res.json();
-        if (!json || !json.ok) {
-          showToast(json?.error || 'รหัส PIN ไม่ถูกต้อง', 'error');
-          return;
-        }
-
-        sessionStorage.setItem(STAFF_PIN_SESSION_KEY, cleanPin);
-        sessionStorage.setItem(STAFF_ROLE_SESSION_KEY, json.role || 'staff');
-        staffUnlocked = true;
-        staffRole = json.role || 'staff';
-        sessionStorage.setItem(STAFF_UNLOCK_KEY, '1');
-        activeTab = 'staff';
-        localStorage.setItem(ACTIVE_TAB_KEY, activeTab);
-        showToast(staffRole === 'manager' ? 'ปลดล็อกสิทธิ์ผู้จัดการแล้ว' : 'ปลดล็อกโหมดพนักงาน/POS แล้ว', 'success');
-        await fetchLatestFromServer(true);
-      } catch (err) {
-        showToast('ไม่สามารถตรวจสอบ PIN กับเซิร์ฟเวอร์ได้', 'error');
-      }
-    }
-
-    function lockStaffMode() {
-      staffUnlocked = false;
-      staffRole = '';
-      sessionStorage.removeItem(STAFF_UNLOCK_KEY);
-      sessionStorage.removeItem(STAFF_PIN_SESSION_KEY);
-      sessionStorage.removeItem(STAFF_ROLE_SESSION_KEY);
-      activeTab = 'customer';
-      localStorage.setItem(ACTIVE_TAB_KEY, activeTab);
-      showToast('ล็อกโหมดร้านเรียบร้อยแล้ว');
-      fetchLatestFromServer(true);
-    }
-
-    async function sendCommandToServer(action, payload = {}) {
-      const apiUrl = getApiUrl();
-      if (!apiUrl) {
-        throw new Error('ยังไม่ได้ตั้งค่าลิงก์ Google Apps Script Web App');
-      }
-      const body = Object.assign({}, payload, {
-        action,
-        pin: payload.pin || getSessionStaffPin()
-      });
-      const res = await fetch(apiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(body)
-      });
-      const json = await res.json();
-      if (!json || !json.ok) {
-        throw new Error(json?.error || 'คำสั่งไม่สำเร็จ');
-      }
-      if (json.data) {
-        applyServerData(json.data);
-      }
-      return json;
-    }
-
-    function applyServerData(d) {
-      if (!d || typeof d !== 'object') return;
-      const nextOrders = Array.isArray(d.orders) ? d.orders : [];
-
-      if (lastKnownOrderCount >= 0 && nextOrders.length > lastKnownOrderCount) {
-        playNewOrderBeep();
-      }
-      lastKnownOrderCount = nextOrders.length;
-
-      const lastCustId = localStorage.getItem(LAST_CUST_ORDER_KEY) || '';
-      if (lastCustId) {
-        const custOrder = nextOrders.find(o => o.id === lastCustId);
-        if (custOrder) {
-          const snap = getCustomerOrderSnapshot(lastCustId) || {};
-          saveCustomerOrderSnapshot(Object.assign({}, snap, custOrder));
-          if (custOrder.status === 'ready' && lastCustomerOrderStatus !== 'ready') {
-            playNewOrderBeep();
-            showToast(`คิว ${custOrder.queueNo} พร้อมรับอาหารแล้วครับ!`, 'success');
-          }
-          lastCustomerOrderStatus = custOrder.status;
-        } else if (nextOrders.length === 0) {
-          clearCustomerOrderSnapshot();
-        }
-      }
-
-      if (d.config) {
-        state.config = Object.assign({}, state.config, d.config);
-      }
-      if (Array.isArray(d.categories) && d.categories.length) state.categories = d.categories;
-      if (Array.isArray(d.menu)) state.menu = d.menu;
-      if (Array.isArray(d.menuOrder)) state.menuOrder = d.menuOrder;
-      if (Array.isArray(d.addons)) state.addons = d.addons;
-      if (Array.isArray(d.inventory)) state.inventory = d.inventory;
-      if (Array.isArray(d.shiftReports)) state.shiftReports = d.shiftReports;
-      if (Array.isArray(d.cancelledOrders)) state.cancelledOrders = d.cancelledOrders;
-      state.orders = nextOrders;
-
-      if (activeQrPaymentModal && activeQrPaymentModal.orderId) {
-        const found = state.orders.find(o => o.id === activeQrPaymentModal.orderId);
-        if (found && found.payStatus === 'paid' && found.status !== 'pending_payment') {
-          const paidOrderId = activeQrPaymentModal.orderId;
-          closeModal();
-          activeQrPaymentModal = null;
-          showToast(`ยืนยันการชำระเงินคิว ${found.queueNo} แล้ว!`, 'success');
-          openReceiptModal(paidOrderId);
-        }
-      }
-    }
-
-    async function fetchLatestFromServer(forceRender = false) {
-      const apiUrl = getApiUrl();
-      if (!apiUrl) {
-        if (forceRender) renderAll();
-        return;
-      }
-      if (!forceRender && isUserEditingForm()) {
-        return;
-      }
-      try {
-        let json = null;
-
-        if (staffUnlocked && getSessionStaffPin()) {
-          const res = await fetch(apiUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({ action: 'getStaffState', pin: getSessionStaffPin() })
-          });
-          json = await res.json();
-        } else {
-          const res = await fetch(`${apiUrl}?t=${Date.now()}`, { cache: 'no-store' });
-          json = await res.json();
-        }
-
-        if (json && json.ok && json.data) {
-          applyServerData(json.data);
-          if (forceRender || !isUserEditingForm()) {
-            renderAll();
-          }
-        }
-      } catch (e) {}
-    }
-
-    function getOrderedMenu() {
-      const list = Array.isArray(state.menu) ? state.menu.slice() : [];
-      const orderIds = Array.isArray(state.menuOrder) ? state.menuOrder : [];
-      if (!orderIds.length) return list;
-      const idxMap = {};
-      orderIds.forEach((id, i) => { idxMap[id] = i; });
-      return list.sort((a, b) => {
-        const ia = idxMap[a.id] !== undefined ? idxMap[a.id] : 9999;
-        const ib = idxMap[b.id] !== undefined ? idxMap[b.id] : 9999;
-        return ia - ib;
-      });
-    }
-
-    function getFilteredMenuItems() {
-      return getOrderedMenu().filter(m => {
-        if (m.available === false) return false;
-        if (searchQuery.trim()) {
-          const q = searchQuery.trim().toLowerCase();
-          return (m.name || '').toLowerCase().includes(q) || (m.desc || '').toLowerCase().includes(q);
-        }
-        return true;
-      });
-    }
-
-    function renderMenuCardHtml(m) {
-      const isSoldOut = Boolean(m.soldOut);
-      return `
-        <div class="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-xs flex flex-col justify-between ${isSoldOut ? 'opacity-60' : ''}">
-          <div>
-            <div onclick="${isSoldOut ? '' : `openCustomizeMenuModal('${escapeHtml(m.id)}')`}" class="aspect-[4/3] w-full bg-slate-100 flex items-center justify-center text-4xl overflow-hidden relative ${isSoldOut ? '' : 'cursor-pointer'}">
-              ${m.imageUrl ? `<img src="${escapeHtml(m.imageUrl)}" alt="${escapeHtml(m.name)}" class="w-full h-full object-cover" />` : escapeHtml(m.emoji || '🍽️')}
-              ${m.bestSeller ? '<span class="absolute top-2 left-2 bg-amber-400 text-slate-950 text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xs">ขายดี</span>' : ''}
-              ${isSoldOut ? '<span class="absolute inset-0 bg-black/45 text-white text-xs font-bold flex items-center justify-center">หมดวันนี้</span>' : ''}
-            </div>
-            <div class="p-3">
-              <div class="font-semibold text-slate-900 text-sm leading-snug line-clamp-2">${escapeHtml(m.name)}</div>
-              ${m.desc ? `<div class="text-[11px] text-slate-500 mt-0.5 line-clamp-1">${escapeHtml(m.desc)}</div>` : ''}
-            </div>
+  return `
+    <div class="max-w-3xl mx-auto bg-white min-h-screen shadow-sm ${qty ? 'pb-24' : 'pb-8'}">
+      <div class="relative">
+        <div class="h-44 bg-slate-900 bg-cover bg-center" style="${
+          cfg.bannerImageUrl
+            ? `background-image:url('${esc(cfg.bannerImageUrl)}')`
+            : 'background:linear-gradient(135deg,#1e293b,#064e3b)'
+        }"></div>
+        <button data-act="customer-info" class="absolute top-3 left-3 px-3 py-1.5 rounded-full bg-white text-xs font-semibold">
+          ${esc(customerName || (customerOrderType === 'dine_in' ? customerTableNo || 'ทานที่ร้าน' : 'สั่งกลับบ้าน'))}
+        </button>
+        ${orderId ? `<button data-act="receipt" data-id="${esc(orderId)}" class="absolute top-3 right-3 w-9 h-9 rounded-full bg-white">🧾</button>` : ''}
+        <div class="-mt-11 relative text-center">
+          <div class="mx-auto w-[88px] h-[88px] rounded-full bg-emerald-600 border-4 border-white overflow-hidden flex items-center justify-center text-3xl text-white">
+            ${cfg.logoDataUrl ? `<img src="${esc(cfg.logoDataUrl)}" alt="โลโก้" class="w-full h-full object-cover">` : '🍽️'}
           </div>
-          <div class="px-3 pb-3 pt-1 flex items-center justify-between gap-2">
-            <span class="font-bold text-slate-900 text-sm">฿${formatMoney(m.price)}</span>
-            <button ${isSoldOut ? 'disabled' : `onclick="openCustomizeMenuModal('${escapeHtml(m.id)}')"`} class="px-3 py-1.5 rounded-full text-xs font-semibold transition ${isSoldOut ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-emerald-600 hover:bg-emerald-700 text-white active:scale-95'}">${isSoldOut ? 'หมด' : '+ เพิ่ม'}</button>
+          <h1 class="mt-2 text-xl font-bold">${esc(cfg.shopName || 'ร้านอาหาร')}</h1>
+          <p class="text-xs text-slate-500">${esc(cfg.shopPhone || '')}</p>
+        </div>
+      </div>
+
+      <div class="sticky top-0 z-20 bg-white border-b px-4 py-2 flex gap-2 overflow-x-auto no-scrollbar">
+        <button data-act="search-toggle" class="px-3 py-1.5 rounded-full bg-slate-100 text-xs">🔍</button>
+        ${categories.map(cat => `<button data-act="category" data-id="${esc(cat)}" class="px-3 py-1.5 rounded-full whitespace-nowrap text-xs ${
+          selectedCategory === cat ? 'bg-slate-900 text-white' : 'bg-slate-100'
+        }">${esc(cat)}</button>`).join('')}
+      </div>
+      ${searchQuery ? `<div class="px-4 py-2"><input id="searchInput" value="${esc(searchQuery)}" placeholder="ค้นหาเมนู" class="w-full border rounded-xl px-3 py-2 text-sm"></div>` : ''}
+
+      ${current && current.status !== 'picked_up' ? `
+        <div class="mx-4 mt-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex justify-between items-center gap-2">
+          <div class="text-sm">
+            <b>คิว ${esc(current.queueNo || '')}</b>
+            <div class="text-xs text-emerald-800">${statusText(current.status)} • ฿${money(current.total)}</div>
+          </div>
+          <div class="flex gap-1">
+            ${current.payMethod === 'qr' && current.payStatus !== 'paid'
+              ? `<button data-act="qr" data-id="${esc(current.id)}" class="px-2 py-1 rounded bg-emerald-600 text-white text-xs">ดู QR</button>` : ''}
+            <button data-act="receipt" data-id="${esc(current.id)}" class="px-2 py-1 rounded bg-white border text-xs">ดูบิล</button>
+          </div>
+        </div>` : ''}
+
+      <div class="px-4 py-5 space-y-4">
+        ${items.length ? `<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">${items.map(menuCard).join('')}</div>`
+          : '<div class="p-8 text-center text-slate-500">ไม่พบเมนู</div>'}
+      </div>
+
+      <section class="px-4 pb-6">
+        <div class="p-4 rounded-2xl bg-slate-50 border">
+          <h2 class="font-bold text-sm mb-2">📢 สถานะคิวหน้าร้าน</h2>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            ${(state.orders || []).filter(o => o.status !== 'picked_up').slice(0,8).map(o => `
+              <div class="p-2 rounded-xl bg-white border text-xs">
+                <b>${esc(o.queueNo)}</b><div>${statusText(o.status)}</div>
+              </div>`).join('') || '<div class="text-xs text-slate-400">ยังไม่มีคิว</div>'}
           </div>
         </div>
-      `;
+      </section>
+
+      ${qty ? `<div class="fixed bottom-0 inset-x-0 z-30 bg-white border-t shadow-lg">
+        <div class="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between">
+          <div><div class="text-xs text-slate-500">${qty}/${MAX_QTY} รายการ</div><b>฿${money(total)}</b></div>
+          <button data-act="checkout" class="px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold">ดูตะกร้า & สั่งอาหาร</button>
+        </div>
+      </div>` : ''}
+    </div>`;
+}
+function menuCard(item) {
+  const sold = Boolean(item.soldOut);
+  return `<article class="bg-white rounded-2xl border overflow-hidden ${sold ? 'opacity-60' : ''}">
+    <button data-act="customize" data-id="${esc(item.id)}" class="w-full">
+      <div class="aspect-[4/3] bg-slate-100 flex items-center justify-center text-4xl relative overflow-hidden">
+        ${item.imageUrl ? `<img src="${esc(item.imageUrl)}" alt="${esc(item.name)}" class="w-full h-full object-cover">` : esc(item.emoji || '🍽️')}
+        ${sold ? '<span class="absolute inset-0 bg-black/50 text-white flex items-center justify-center text-xs">หมดวันนี้</span>' : ''}
+      </div>
+      <div class="p-3 text-left">
+        <div class="font-semibold text-sm">${esc(item.name)}</div>
+        <div class="text-xs text-slate-500">${esc(item.desc || '')}</div>
+      </div>
+    </button>
+    <div class="px-3 pb-3 flex justify-between items-center">
+      <b class="text-sm">฿${money(item.price)}</b>
+      <button data-act="customize" data-id="${esc(item.id)}" ${sold ? 'disabled' : ''}
+        class="px-3 py-1.5 rounded-full text-xs font-semibold ${sold ? 'bg-slate-200' : 'bg-emerald-600 text-white'}">${sold ? 'หมด' : '+ เพิ่ม'}</button>
+    </div>
+  </article>`;
+}
+function statusText(status) {
+  return ({
+    pending_payment:'รอตรวจสอบการชำระ',
+    pending_cash:'รอชำระเงินสด',
+    cooking:'กำลังปรุง',
+    ready:'พร้อมรับอาหาร',
+    picked_up:'รับอาหารแล้ว'
+  })[status] || String(status || '');
+}
+function customerInfoModal() {
+  openModal(`<div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-3">
+    <div class="flex justify-between"><b>ข้อมูลผู้สั่ง</b><button data-act="close">✕</button></div>
+    <label class="block text-xs">วิธีรับอาหาร</label>
+    <select id="customerType" class="w-full border rounded-xl p-2 text-sm">
+      <option value="pickup" ${customerOrderType === 'pickup' ? 'selected' : ''}>รับกลับบ้าน</option>
+      <option value="dine_in" ${customerOrderType === 'dine_in' ? 'selected' : ''}>ทานที่ร้าน</option>
+    </select>
+    <label class="block text-xs">ชื่อผู้สั่ง</label>
+    <input id="customerNameInput" value="${esc(customerName)}" class="w-full border rounded-xl p-2 text-sm" placeholder="ชื่อผู้สั่ง">
+    <label class="block text-xs">โต๊ะ (กรณีทานที่ร้าน)</label>
+    <select id="customerTable" class="w-full border rounded-xl p-2 text-sm">
+      ${(state.config.tablesList || []).map(t => `<option value="${esc(t)}" ${customerTableNo === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
+    </select>
+    <button data-act="save-customer-info" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm">บันทึก</button>
+  </div>`);
+}
+function customizeModal(menuId) {
+  const item = state.menu.find(m => String(m.id) === String(menuId));
+  if (!item || item.soldOut || item.available === false) return;
+  const custom = Array.isArray(item.customAddons) && item.customAddons.length
+    ? item.customAddons : (state.addons || []);
+  const spicy = item.useSpicy !== false && state.config.spicyEnabled !== false;
+  openModal(`<div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+    <div class="flex justify-between"><b>${esc(item.name)} • ฿${money(item.price)}</b><button data-act="close">✕</button></div>
+    ${spicy ? `<div><label class="text-xs font-semibold">ระดับความเผ็ด</label><div class="flex flex-wrap gap-2 mt-2">
+      ${(state.config.spicyOptions || ['ไม่เผ็ด','เผ็ดน้อย','เผ็ดกลาง','เผ็ดมาก']).map((s,i) =>
+        `<label class="border rounded-xl px-2 py-1.5 text-xs"><input type="radio" name="spicy" value="${esc(s)}" ${i === 1 ? 'checked' : ''}> ${esc(s)}</label>`
+      ).join('')}
+    </div></div>` : ''}
+    ${item.useAddons !== false && custom.length ? `<div><label class="text-xs font-semibold">เพิ่มเติม</label>
+      <div class="space-y-1 mt-2">${custom.map(a => `<label class="flex justify-between border rounded-xl p-2 text-xs">
+        <span><input type="checkbox" class="addon-option" value="${esc(a.label)}"> ${esc(a.label)}</span>
+        <b>+฿${money(a.price)}</b>
+      </label>`).join('')}</div>
+    </div>` : ''}
+    <input id="itemNote" class="w-full border rounded-xl p-2 text-sm" placeholder="หมายเหตุ">
+    <div class="flex justify-between items-center">
+      <div class="flex gap-2 items-center">
+        <button data-act="modal-qty" data-delta="-1" class="w-8 h-8 bg-slate-100 rounded">−</button>
+        <span id="modalQty">1</span>
+        <button data-act="modal-qty" data-delta="1" class="w-8 h-8 bg-slate-100 rounded">+</button>
+      </div>
+      <button data-act="add-cart" data-id="${esc(item.id)}" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm">เพิ่มลงตะกร้า</button>
+    </div>
+  </div>`);
+}
+function checkoutModal() {
+  const total = cart.reduce((s,x) => s + Number(x.price || 0) * Number(x.qty || 1), 0);
+  const count = cart.reduce((s,x) => s + Number(x.qty || 1), 0);
+  openModal(`<div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+    <div class="flex justify-between"><b>ตะกร้า (${count}/${MAX_QTY})</b><button data-act="close">✕</button></div>
+    <div class="space-y-2">${cart.map((item,i) => `<div class="p-3 rounded-xl bg-slate-50 border flex justify-between gap-2">
+      <div><b class="text-sm">${esc(item.name)} × ${item.qty}</b>
+        ${item.spicy ? `<div class="text-xs">เผ็ด: ${esc(item.spicy)}</div>` : ''}
+        ${item.addons?.length ? `<div class="text-xs text-emerald-700">+ ${esc(item.addons.join(', '))}</div>` : ''}
+        ${item.note ? `<div class="text-xs text-amber-700">หมายเหตุ: ${esc(item.note)}</div>` : ''}
+        <div class="flex gap-2 mt-1">
+          <button data-act="cart-qty" data-index="${i}" data-delta="-1" class="px-2 bg-white border rounded">−</button>
+          <button data-act="cart-qty" data-index="${i}" data-delta="1" class="px-2 bg-white border rounded">+</button>
+          <button data-act="remove-cart" data-index="${i}" class="text-rose-600 text-xs">ลบ</button>
+        </div>
+      </div><b>฿${money(item.price * item.qty)}</b>
+    </div>`).join('')}</div>
+    <label class="block text-xs">ชื่อผู้สั่ง</label>
+    <input id="checkoutName" value="${esc(customerName)}" class="w-full border rounded-xl p-2 text-sm" placeholder="ชื่อผู้สั่ง">
+    <label class="block text-xs">วิธีรับอาหาร</label>
+    <select id="checkoutType" class="w-full border rounded-xl p-2 text-sm">
+      <option value="pickup" ${customerOrderType === 'pickup' ? 'selected' : ''}>รับกลับบ้าน</option>
+      <option value="dine_in" ${customerOrderType === 'dine_in' ? 'selected' : ''}>ทานที่ร้าน</option>
+    </select>
+    <div id="checkoutTableWrap" class="${customerOrderType === 'dine_in' ? '' : 'hidden'}">
+      <label class="block text-xs">โต๊ะ</label>
+      <select id="checkoutTable" class="w-full border rounded-xl p-2 text-sm">
+        ${(state.config.tablesList || []).map(t => `<option value="${esc(t)}" ${customerTableNo === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
+      </select>
+    </div>
+    <label class="block text-xs">วิธีชำระเงิน</label>
+    <select id="checkoutPay" class="w-full border rounded-xl p-2 text-sm">
+      <option value="qr">พร้อมเพย์ / QR</option><option value="cash">เงินสดที่ร้าน</option>
+    </select>
+    <div class="flex justify-between font-bold border-t pt-3"><span>ยอดรวมสุทธิ</span><span>฿${money(total)}</span></div>
+    <button data-act="submit-customer-order" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white font-semibold">ยืนยันสั่งอาหาร</button>
+  </div>`);
+}
+
+/* ------------------------------- QR/Receipt ------------------------------ */
+
+function crc16(str) {
+  let crc = 0xFFFF;
+  for (let i=0; i<str.length; i++) {
+    crc ^= str.charCodeAt(i) << 8;
+    for (let bit=0; bit<8; bit++) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) : (crc << 1);
+    crc &= 0xFFFF;
+  }
+  return crc.toString(16).toUpperCase().padStart(4,'0');
+}
+function promptPayPayload(rawId, amount) {
+  const digits = String(rawId || '').replace(/\D/g,'');
+  if (!digits) return '';
+  let target;
+  if (digits.length === 13) target = '0213' + digits;
+  else {
+    const mobile = digits.startsWith('0') ? '0066' + digits.slice(1) :
+      (digits.startsWith('66') ? '00' + digits : '0066' + digits);
+    target = '01' + String(mobile.length).padStart(2,'0') + mobile;
+  }
+  const merchant = '0016A000000677010111' + target;
+  const amountStr = Number(amount || 0).toFixed(2);
+  const body = '00020101021229' + String(merchant.length).padStart(2,'0') +
+    merchant + '5303764' +
+    (Number(amount) > 0 ? '54' + String(amountStr.length).padStart(2,'0') + amountStr : '') +
+    '5802TH6304';
+  return body + crc16(body);
+}
+function openQr(order) {
+  if (!order) return;
+  activeQrPaymentModal = { id:order.id, expires:Date.now() + 5*60*1000 };
+  const amount = Number(order.total || 0);
+  const promptpay = state.config.promptpayId || '';
+  const payload = promptPayPayload(promptpay, amount);
+  const qr = payload
+    ? `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(payload)}`
+    : (state.config.qrImageUrl || '');
+
+  openModal(`<div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4 text-center">
+    <div class="flex justify-between"><b>ชำระเงินคิว ${esc(order.queueNo)}</b><button data-act="close-qr">✕</button></div>
+    <div class="text-2xl font-bold text-emerald-700">฿${money(amount)}</div>
+    <div id="qrCountdown" class="text-xs text-amber-700">เวลาชำระ 05:00</div>
+    <div class="w-48 h-48 mx-auto border rounded-xl flex items-center justify-center overflow-hidden">
+      ${qr ? `<img src="${esc(qr)}" alt="QR ชำระเงิน" class="w-full h-full object-contain">` : '<span class="text-xs">กรุณาติดต่อพนักงาน</span>'}
+    </div>
+    ${promptpay ? `<div class="text-xs">พร้อมเพย์: ${esc(promptpay)}</div>` : ''}
+    <div class="flex gap-2 justify-center">
+      ${promptpay ? `<button data-act="copy" data-value="${esc(promptpay)}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกพร้อมเพย์</button>` : ''}
+      <button data-act="copy" data-value="${amount.toFixed(2)}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกยอด</button>
+    </div>
+    <button data-act="check-payment" data-id="${esc(order.id)}" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm">ตรวจสอบการชำระเงิน</button>
+    <button data-act="close-qr" class="w-full py-2 rounded-xl bg-slate-100 text-sm">ปิด</button>
+  </div>`);
+}
+async function checkPayment(orderId) {
+  const snap = getSnapshot(orderId);
+  if (!snap?.customerToken) {
+    toast('ไม่พบ token ของบิลนี้ อุปกรณ์นี้จึงเปิดบิลไม่ได้', 'error');
+    return;
+  }
+  try {
+    const result = await postApi({
+      action:'checkPayment',
+      orderId,
+      customerToken:snap.customerToken
+    });
+    if (result.paid) {
+      if (result.order) saveSnapshot({ ...snap, ...result.order });
+      activeQrPaymentModal = null;
+      closeModal();
+      toast('ยืนยันการชำระเงินแล้ว', 'success');
+      openReceipt(orderId);
+    } else {
+      toast(result.status === 'expired'
+        ? 'หมดเวลาชำระเงินของออเดอร์นี้แล้ว'
+        : 'ยังไม่พบยอดชำระ กรุณารอสักครู่หรือติดต่อพนักงาน', 'warn');
     }
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+async function openReceipt(orderId) {
+  let order = state.orders.find(item => item.id === orderId);
+  const snap = getSnapshot(orderId);
+  if (staffUnlocked && order?.items?.length) {
+    order = { ...order, ...snap };
+  } else if (snap?.items?.length) {
+    order = { ...snap, ...order };
+  } else {
+    if (!snap?.customerToken) {
+      toast('ไม่พบ token ของบิลนี้', 'error');
+      return;
+    }
+    try {
+      const result = await postApi({
+        action:'getMyOrder',
+        orderId,
+        customerToken:snap.customerToken
+      });
+      order = result.order;
+      saveSnapshot(order);
+    } catch (error) {
+      toast(error.message, 'error');
+      return;
+    }
+  }
+  if (!order) return;
 
-    function renderGroupedCustomerSectionsHtml(items) {
-      if (!items.length) {
-        return '<div class="bg-white p-8 rounded-2xl border border-slate-200 text-center text-slate-500 text-sm">ไม่พบเมนูที่ค้นหา</div>';
-      }
+  const items = Array.isArray(order.items) ? order.items : [];
+  const receipt = `<div class="space-y-3 text-slate-900">
+    <div class="text-center border-b pb-3">
+      <b class="text-lg">${esc(state.config.shopName || 'ร้านอาหาร')}</b>
+      ${state.config.shopAddress ? `<div class="text-xs">${esc(state.config.shopAddress)}</div>` : ''}
+      ${state.config.shopPhone ? `<div class="text-xs">${esc(state.config.shopPhone)}</div>` : ''}
+      <div class="text-xs font-semibold text-emerald-700">ใบเสร็จ • คิว ${esc(order.queueNo)}</div>
+    </div>
+    <div class="flex justify-between text-xs"><span>${esc(order.customerName || 'ลูกค้า')}</span><span>${esc(order.createdAt || '')}</span></div>
+    <table class="w-full"><tbody>${items.map(item => `<tr class="border-b">
+      <td class="py-1 text-xs">${esc(item.name)} × ${Number(item.qty || 1)}
+        ${item.addons?.length ? `<div class="text-[11px]">+ ${esc(item.addons.join(', '))}</div>` : ''}
+        ${item.note ? `<div class="text-[11px]">หมายเหตุ: ${esc(item.note)}</div>` : ''}
+      </td><td class="text-right text-xs">฿${money(Number(item.price || 0) * Number(item.qty || 1))}</td>
+    </tr>`).join('')}</tbody></table>
+    ${Number(order.discount || 0) ? `<div class="flex justify-between text-xs"><span>ส่วนลด</span><span>-฿${money(order.discount)}</span></div>` : ''}
+    ${Number(order.qrAdjustment || 0) ? `<div class="flex justify-between text-xs"><span>ปรับยอด QR</span><span>฿${money(order.qrAdjustment)}</span></div>` : ''}
+    <div class="flex justify-between font-bold border-t pt-2"><span>ยอดสุทธิ</span><span>฿${money(order.total)}</span></div>
+    <div class="flex justify-between text-xs"><span>${order.payStatus === 'paid' ? 'ชำระแล้ว' : 'รอชำระ'}</span><span>${order.payMethod === 'qr' ? 'QR/โอน' : 'เงินสด'}</span></div>
+  </div>`;
 
-      const catsToShow = selectedCategory === 'ทั้งหมด'
-        ? Array.from(new Set([...(state.categories || []), ...items.map(m => m.category || 'อื่นๆ')]))
-        : [selectedCategory];
+  document.getElementById('receiptPrintArea').innerHTML = receipt;
+  openModal(`<div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4">
+    ${receipt}
+    <div class="flex gap-2">
+      <button data-act="print" class="flex-1 py-2 rounded-xl bg-emerald-600 text-white text-sm">พิมพ์ใบเสร็จ</button>
+      <button data-act="print-thermal" class="py-2 px-3 rounded-xl bg-slate-800 text-white text-xs">80mm</button>
+      <button data-act="close" class="px-3 rounded-xl bg-slate-100 text-sm">ปิด</button>
+    </div>
+  </div>`);
+}
 
-      const sections = catsToShow.map(cat => {
-        const catItems = items.filter(m => (m.category || 'อื่นๆ') === cat);
-        if (!catItems.length) return '';
-        return `
-          <section class="space-y-3">
-            <div class="flex items-center justify-between">
-              <h2 class="text-base font-bold text-slate-900">${escapeHtml(cat)}</h2>
-              <span class="text-xs text-slate-400">${catItems.length} รายการ</span>
-            </div>
-            <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-              ${catItems.map(renderMenuCardHtml).join('')}
-            </div>
-          </section>
-        `;
-      }).filter(Boolean);
+/* --------------------------------- Staff --------------------------------- */
 
-      return sections.length ? sections.join('') : `
-        <section class="space-y-3">
-          <h2 class="text-base font-bold text-slate-900">${escapeHtml(selectedCategory)}</h2>
-          <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-            ${items.map(renderMenuCardHtml).join('')}
+function staffView() {
+  const orders = state.orders || [];
+  const paid = orders.filter(o => o.payStatus === 'paid');
+  const total = paid.reduce((s,o) => s + Number(o.total || 0), 0);
+  const pending = orders.filter(o => ['pending_payment','pending_cash'].includes(o.status)).length;
+  const cooking = orders.filter(o => o.status === 'cooking').length;
+  const ready = orders.filter(o => o.status === 'ready').length;
+
+  const filtered = orders.filter(o => {
+    if (staffOrderFilter === 'pending') return ['pending_payment','pending_cash'].includes(o.status);
+    if (staffOrderFilter === 'cooking') return o.status === 'cooking';
+    if (staffOrderFilter === 'ready') return o.status === 'ready';
+    if (staffOrderFilter === 'active') return o.status !== 'picked_up';
+    return true;
+  });
+
+  return `<div class="space-y-5">
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      ${[['รับเงินแล้ว',`฿${money(total)}`],['รอชำระ',`${pending} คิว`],['กำลังปรุง',`${cooking} คิว`],['พร้อมรับ',`${ready} คิว`]]
+        .map(([label,value]) => `<div class="bg-white p-4 rounded-2xl border"><div class="text-xs text-slate-500">${label}</div><b class="text-xl">${value}</b></div>`).join('')}
+    </div>
+    <div class="flex gap-2 overflow-x-auto">
+      ${[['all','ทั้งหมด'],['active','ค้างอยู่'],['pending','รอชำระ'],['cooking','กำลังปรุง'],['ready','พร้อมรับ']]
+        .map(([id,label]) => `<button data-act="staff-filter" data-id="${id}" class="px-3 py-1.5 rounded-full text-xs ${staffOrderFilter===id?'bg-slate-900 text-white':'bg-white border'}">${label}</button>`).join('')}
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      ${filtered.map(order => `<article class="bg-white p-4 rounded-2xl border shadow-sm space-y-3">
+        <div class="flex justify-between border-b pb-2">
+          <div><b class="text-lg">${esc(order.queueNo)}</b> <span class="text-xs">${esc(order.customerName || '')}</span>
+            ${order.tableNo ? `<div class="text-xs">โต๊ะ ${esc(order.tableNo)}</div>` : ''}
           </div>
-        </section>
-      `;
-    }
+          <span class="text-xs">${order.payStatus === 'paid' ? 'ชำระแล้ว' : 'ยังไม่ชำระ'}</span>
+        </div>
+        <div class="space-y-1">${(order.items || []).map(item => `<div class="text-xs">
+          ${esc(item.name)} × ${Number(item.qty || 1)}
+          ${item.spicy ? ` • ${esc(item.spicy)}` : ''}
+          ${item.addons?.length ? ` • +${esc(item.addons.join(', '))}` : ''}
+          ${item.note ? `<div class="text-amber-700">หมายเหตุ: ${esc(item.note)}</div>` : ''}
+        </div>`).join('')}</div>
+        <div class="flex justify-between text-xs border-t pt-2"><span>${statusText(order.status)}</span><b>฿${money(order.total)}</b></div>
+        <div class="flex flex-wrap gap-1.5">
+          ${order.payStatus !== 'paid' ? `<button data-act="confirm-payment" data-id="${esc(order.id)}" class="px-2 py-1 rounded bg-emerald-600 text-white text-xs">รับเงิน & ปรุง</button>` : ''}
+          ${order.status === 'cooking' ? `<button data-act="status" data-id="${esc(order.id)}" data-status="ready" class="px-2 py-1 rounded bg-sky-600 text-white text-xs">พร้อมเสิร์ฟ</button>` : ''}
+          ${order.status === 'ready' ? `<button data-act="status" data-id="${esc(order.id)}" data-status="picked_up" class="px-2 py-1 rounded bg-slate-800 text-white text-xs">รับแล้ว</button>` : ''}
+          <button data-act="receipt" data-id="${esc(order.id)}" class="px-2 py-1 rounded bg-slate-100 text-xs">ใบเสร็จ</button>
+          <button data-act="cancel-order" data-id="${esc(order.id)}" class="px-2 py-1 rounded bg-rose-50 text-rose-700 text-xs">ยกเลิก</button>
+        </div>
+      </article>`).join('') || '<div class="bg-white p-8 rounded-xl text-center text-slate-500">ไม่พบออเดอร์</div>'}
+    </div>
+  </div>`;
+}
+async function confirmPayment(id) {
+  try {
+    await staffCommand('confirmPaymentManual', { orderId:id, slipName:'manual_verified' });
+    toast('ยืนยันรับเงินแล้ว', 'success');
+    render();
+  } catch (error) { toast(error.message, 'error'); }
+}
+async function changeStatus(id,status) {
+  try {
+    await staffCommand('updateOrderStatus', { orderId:id, status });
+    toast('อัปเดตสถานะแล้ว', 'success');
+    await loadData(true);
+  } catch (error) { toast(error.message, 'error'); }
+}
+async function cancelOrder(id) {
+  const reason = prompt('ระบุเหตุผลที่ยกเลิก', 'ลูกค้ายกเลิกรายการ');
+  if (reason === null) return;
+  try {
+    await staffCommand('cancelOrder', { orderId:id, reason });
+    toast('ยกเลิกบิลแล้ว', 'success');
+    await loadData(true);
+  } catch (error) { toast(error.message, 'error'); }
+}
 
-    function renderCategoryStripHtml(cats) {
-      return `
-        <div class="flex items-center gap-2 overflow-x-auto no-scrollbar py-2.5 px-4">
-          <button type="button" onclick="toggleCustomerSearch()" aria-label="ค้นหาเมนู" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center shrink-0 text-sm">🔍</button>
-          <button type="button" onclick="openAllCategoriesModal()" aria-label="ดูหมวดหมู่ทั้งหมด" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center shrink-0 text-sm">☰</button>
-          ${cats.map(c => {
-            const active = selectedCategory === c;
-            return `<button type="button" onclick="selectCustomerCategory('${escapeHtml(c)}')" class="px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition ${active ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">${escapeHtml(c)}</button>`;
+/* ---------------------------------- POS ---------------------------------- */
+
+function posView() {
+  const tables = state.config.tablesList || [];
+  const subtotal = posCart.reduce((s,x) => s + Number(x.price || 0) * Number(x.qty || 1), 0);
+  const net = Math.max(0, subtotal - Number(posDiscount || 0));
+
+  return `<div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+    <div class="lg:col-span-2 space-y-4">
+      <section class="bg-white p-4 rounded-2xl border">
+        <h2 class="font-bold mb-3">โต๊ะ</h2>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          ${tables.map(table => {
+            const open = state.orders.filter(o => o.orderType === 'dine_in' && o.tableNo === table && o.status !== 'picked_up');
+            const sum = open.reduce((s,o) => s + Number(o.total || 0), 0);
+            return `<div class="p-3 rounded-xl border ${open.length?'bg-amber-50':'bg-slate-50'}">
+              <b>${esc(table)}</b><div class="text-xs">${open.length} บิล • ฿${money(sum)}</div>
+              <div class="flex gap-1 mt-2">
+                ${open.length ? `<button data-act="table-detail" data-id="${esc(table)}" class="flex-1 bg-white border rounded p-1 text-xs">ดูบิล</button>
+                  <button data-act="settle-table" data-id="${esc(table)}" class="flex-1 bg-emerald-600 text-white rounded p-1 text-xs">ปิดโต๊ะ</button>` :
+                  `<button data-act="select-table" data-id="${esc(table)}" class="w-full bg-white border rounded p-1 text-xs">เลือกโต๊ะ</button>`}
+              </div>
+            </div>`;
           }).join('')}
         </div>
-      `;
-    }
-
-    function toggleCustomerSearch() {
-      searchBoxOpen = !searchBoxOpen;
-      if (!searchBoxOpen) searchQuery = '';
-      renderAll();
-      if (searchBoxOpen) {
-        setTimeout(() => document.getElementById('menuSearchInput')?.focus(), 40);
-      }
-    }
-
-    function openAllCategoriesModal() {
-      const cats = ['ทั้งหมด', ...(state.categories || [])];
-      openModal(`
-        <div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-3 shadow-xl">
-          <div class="flex items-center justify-between">
-            <h3 class="font-bold text-base text-slate-900">เลือกหมวดหมู่เมนู</h3>
-            <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700 text-xl">✕</button>
-          </div>
-          <div class="grid grid-cols-2 gap-2">
-            ${cats.map(c => `
-              <button onclick="selectCustomerCategory('${escapeHtml(c)}'); closeModal();" class="px-3 py-2.5 rounded-xl text-xs font-semibold text-left transition ${selectedCategory === c ? 'bg-emerald-600 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-800'}">${escapeHtml(c)}</button>
-            `).join('')}
-          </div>
+        <div class="flex gap-2 mt-3">
+          <select id="moveFrom" class="border rounded p-2 text-xs">${tables.map(t=>`<option value="${esc(t)}">ย้ายจาก ${esc(t)}</option>`).join('')}</select>
+          <select id="moveTo" class="border rounded p-2 text-xs">${tables.map(t=>`<option value="${esc(t)}">ไป ${esc(t)}</option>`).join('')}</select>
+          <button data-act="move-table" class="px-3 rounded bg-slate-900 text-white text-xs">ย้ายโต๊ะ</button>
         </div>
-      `);
-    }
-
-    function openTableAndGuestModal() {
-      const tables = state.config.tablesList || ['T01', 'T02', 'T03', 'T04'];
-      openModal(`
-        <div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-3.5 shadow-xl">
-          <div class="flex items-center justify-between">
-            <h3 class="font-bold text-base text-slate-900">ระบุโต๊ะ / ชื่อผู้สั่ง</h3>
-            <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700 text-xl">✕</button>
-          </div>
-          <div>
-            <label class="block text-xs font-medium text-slate-600 mb-1">วิธีรับอาหาร</label>
-            <select id="modalCustOrderType" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm">
-              <option value="pickup" ${customerOrderTypePrefill === 'pickup' ? 'selected' : ''}>รับกลับบ้าน / รอรับที่จุดรับ</option>
-              <option value="dine_in" ${customerOrderTypePrefill === 'dine_in' ? 'selected' : ''}>ทานที่ร้าน</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-xs font-medium text-slate-600 mb-1">ชื่อผู้สั่ง หรือหมายเลขโต๊ะ</label>
-            <input id="modalCustName" type="text" value="${escapeHtml(customerNamePrefill)}" placeholder="เช่น คุณเอ หรือ โต๊ะ 2" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
-          </div>
-          <div class="flex flex-wrap gap-1.5">
-            ${tables.map(t => `<button type="button" onclick="document.getElementById('modalCustName').value='${escapeHtml(t)}'; document.getElementById('modalCustOrderType').value='dine_in';" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold">${escapeHtml(t)}</button>`).join('')}
-          </div>
-          <button onclick="customerOrderTypePrefill = document.getElementById('modalCustOrderType').value; customerNamePrefill = (document.getElementById('modalCustName').value || '').trim(); closeModal(); renderAll();" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold">บันทึกข้อมูล</button>
+      </section>
+      <section class="bg-white p-4 rounded-2xl border">
+        <h2 class="font-bold mb-3">เลือกเมนู</h2>
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+          ${sortedMenu().filter(m=>m.available!==false).map(m=>`<button data-act="pos-add" data-id="${esc(m.id)}" ${m.soldOut?'disabled':''} class="p-3 text-left rounded-xl border ${m.soldOut?'opacity-50':''}">
+            <b class="text-xs">${esc(m.name)}</b><div class="text-xs text-emerald-700">${m.soldOut?'หมดวันนี้':'฿'+money(m.price)}</div>
+          </button>`).join('')}
         </div>
-      `);
-    }
+      </section>
+    </div>
+    <aside class="bg-white p-4 rounded-2xl border h-fit space-y-3">
+      <h2 class="font-bold">บิล POS</h2>
+      <div class="grid grid-cols-2 gap-2">
+        <select id="posType" class="border rounded p-2 text-xs">
+          <option value="pickup" ${posOrderType==='pickup'?'selected':''}>กลับบ้าน</option>
+          <option value="dine_in" ${posOrderType==='dine_in'?'selected':''}>ทานที่ร้าน</option>
+        </select>
+        <select id="posTable" class="border rounded p-2 text-xs">
+          ${tables.map(t=>`<option value="${esc(t)}" ${posTableNo===t?'selected':''}>${esc(t)}</option>`).join('')}
+        </select>
+      </div>
+      <input id="posName" class="w-full border rounded p-2 text-xs" placeholder="ชื่อลูกค้า (ถ้ามี)">
+      <div class="space-y-2 max-h-56 overflow-y-auto">
+        ${posCart.map((item,i)=>`<div class="flex justify-between text-xs border-b py-2 gap-2">
+          <span>${esc(item.name)} × ${item.qty}</span>
+          <div class="flex gap-1 items-center">
+            <button data-act="pos-qty" data-index="${i}" data-delta="-1">−</button>
+            <button data-act="pos-qty" data-index="${i}" data-delta="1">+</button>
+            <b>฿${money(item.price*item.qty)}</b>
+            <button data-act="pos-remove" data-index="${i}" class="text-rose-600">✕</button>
+          </div>
+        </div>`).join('') || '<div class="text-xs text-slate-400 text-center">ยังไม่มีรายการ</div>'}
+      </div>
+      <label class="flex justify-between text-xs items-center">ส่วนลด (บาท)
+        <input id="posDiscount" type="number" min="0" value="${Number(posDiscount||0)}" class="w-24 border rounded p-1 text-right">
+      </label>
+      <div class="flex justify-between border-t pt-2 font-bold"><span>ยอดสุทธิ</span><span>฿${money(net)}</span></div>
+      <div class="grid grid-cols-2 gap-2">
+        <button data-act="submit-pos" data-pay="cash" ${!posCart.length?'disabled':''} class="p-2 rounded bg-emerald-600 text-white text-xs disabled:bg-slate-300">รับเงินสด</button>
+        <button data-act="submit-pos" data-pay="qr" ${!posCart.length?'disabled':''} class="p-2 rounded bg-sky-600 text-white text-xs disabled:bg-slate-300">โอน/QR</button>
+      </div>
+    </aside>
+  </div>`;
+}
+function addPosItem(id) {
+  const menu = state.menu.find(m => String(m.id) === String(id));
+  if (!menu || menu.soldOut) return;
+  const found = posCart.find(item => item.menuId === menu.id);
+  if (found) found.qty++;
+  else posCart.push({ menuId:menu.id, name:menu.name, price:Number(menu.price||0), qty:1, addons:[], spicy:'', note:'' });
+  render();
+}
+async function submitPos(payMethod) {
+  if (!posCart.length) return;
+  const type = document.getElementById('posType')?.value || posOrderType;
+  const table = document.getElementById('posTable')?.value || posTableNo;
+  const discount = Math.max(0, Number(document.getElementById('posDiscount')?.value || 0));
+  const name = (document.getElementById('posName')?.value || '').trim() ||
+    (type === 'dine_in' ? `โต๊ะ ${table}` : 'ลูกค้าหน้าร้าน');
 
-    function updateCustomerMenuGridOnly() {
-      const cats = ['ทั้งหมด', ...(state.categories || [])];
-      const catBox = document.getElementById('customerCategoryStrip');
-      const gridBox = document.getElementById('customerMenuGrouped');
-      if (catBox) catBox.innerHTML = renderCategoryStripHtml(cats);
-      if (gridBox) gridBox.innerHTML = renderGroupedCustomerSectionsHtml(getFilteredMenuItems());
-    }
-
-    function selectCustomerCategory(cat) {
-      selectedCategory = cat;
-      updateCustomerMenuGridOnly();
-    }
-
-    function handleCustomerSearchInput(val) {
-      searchQuery = val;
-      updateCustomerMenuGridOnly();
-    }
-
-    function renderHeader() {
-      const staffBar = document.getElementById('staffHeaderBar');
-      if (!staffUnlocked) {
-        staffBar.classList.add('hidden');
-        return;
+  try {
+    const result = await staffCommand('createPosOrder', {
+      order: {
+        customerName:name, orderType:type, tableNo:type==='dine_in'?table:'',
+        items:posCart, discount, payMethod, payStatus:'paid'
       }
+    });
+    posCart = [];
+    posDiscount = 0;
+    toast(`เปิดบิล POS คิว ${result.order?.queueNo || ''} แล้ว`, 'success');
+    await loadData(true);
+    if (result.order?.id) openReceipt(result.order.id);
+  } catch (error) { toast(error.message, 'error'); }
+}
 
-      staffBar.classList.remove('hidden');
-      const titleEl = document.getElementById('staffHeaderTitle');
-      const roleEl = document.getElementById('staffRoleBadge');
-      const logoBox = document.getElementById('staffHeaderLogo');
+/* ------------------------------ Menu & Stock ----------------------------- */
 
-      titleEl.textContent = state.config.shopName || 'ครัวป่าแอนฟิลด์';
-      roleEl.textContent = staffRole === 'manager' ? 'โหมดผู้จัดการ • POS & ตั้งค่า' : 'โหมดพนักงาน • คิวครัว & POS';
+function menuAdminView() {
+  return `<div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+    <section class="lg:col-span-2 bg-white p-4 rounded-2xl border space-y-3">
+      <div class="flex justify-between"><h2 class="font-bold">เมนู (${state.menu.length})</h2><button data-act="menu-form" class="px-3 py-1.5 bg-emerald-600 text-white rounded-xl text-xs">เพิ่มเมนู</button></div>
+      ${state.menu.map(m=>`<div class="py-2 border-b flex justify-between gap-2">
+        <div><b class="text-sm">${esc(m.name)}</b> <span class="text-emerald-700">฿${money(m.price)}</span>
+          <div class="text-xs text-slate-500">${esc(m.category||'')}</div></div>
+        <div class="flex gap-1 items-center">
+          <button data-act="soldout" data-id="${esc(m.id)}" data-value="${m.soldOut?'false':'true'}" class="px-2 py-1 rounded bg-amber-50 text-xs">${m.soldOut?'เปิดขาย':'หมดวันนี้'}</button>
+          <button data-act="menu-form" data-id="${esc(m.id)}" class="px-2 py-1 rounded bg-slate-100 text-xs">แก้ไข</button>
+          <button data-act="delete-menu" data-id="${esc(m.id)}" class="px-2 py-1 rounded bg-rose-50 text-rose-700 text-xs">ลบ</button>
+        </div>
+      </div>`).join('')}
+      <div class="grid sm:grid-cols-2 gap-4 pt-3">
+        <div class="space-y-2">
+          <h3 class="font-semibold text-sm">หมวดหมู่</h3>
+          <div class="flex gap-2"><input id="newCategory" class="border rounded-xl p-2 text-xs flex-1" placeholder="ชื่อหมวดหมู่"><button data-act="add-category" class="bg-slate-900 text-white rounded-xl px-3 text-xs">เพิ่ม</button></div>
+          <div class="flex flex-wrap gap-1">${state.categories.map(c=>`<button data-act="remove-category" data-id="${esc(c)}" class="px-2 py-1 bg-slate-100 rounded-full text-xs">${esc(c)} ×</button>`).join('')}</div>
+        </div>
+        <div class="space-y-2">
+          <h3 class="font-semibold text-sm">ท็อปปิ้งกลาง</h3>
+          <div class="flex gap-1"><input id="addonName" class="border rounded p-2 text-xs flex-1" placeholder="ชื่อ"><input id="addonPrice" type="number" class="border rounded p-2 text-xs w-20" placeholder="ราคา"><button data-act="add-addon" class="bg-emerald-600 text-white rounded px-2 text-xs">เพิ่ม</button></div>
+          ${state.addons.map(a=>`<div class="flex justify-between text-xs py-1">${esc(a.label)} (+฿${money(a.price)})<button data-act="remove-addon" data-id="${esc(a.id)}" class="text-rose-600">ลบ</button></div>`).join('')}
+        </div>
+      </div>
+    </section>
+    <aside class="bg-white p-4 rounded-2xl border space-y-3 h-fit">
+      <h2 class="font-bold">สต็อกวัตถุดิบ</h2>
+      <input id="invName" class="w-full border rounded p-2 text-xs" placeholder="ชื่อวัตถุดิบ">
+      <div class="grid grid-cols-3 gap-1">
+        <input id="invQty" type="number" step="0.1" class="border rounded p-2 text-xs" placeholder="คงเหลือ">
+        <input id="invUnit" class="border rounded p-2 text-xs" value="กก." placeholder="หน่วย">
+        <input id="invMin" type="number" step="0.1" class="border rounded p-2 text-xs" value="1" placeholder="ขั้นต่ำ">
+      </div>
+      <button data-act="save-inventory" class="w-full p-2 rounded bg-slate-900 text-white text-xs">บันทึกสต็อก</button>
+      ${state.inventory.map(item=>`<div class="border-t py-2 flex justify-between text-xs">
+        <span>${esc(item.name)}: ${Number(item.qty)} ${esc(item.unit)} (ขั้นต่ำ ${Number(item.minQty)})</span>
+        <button data-act="delete-inventory" data-id="${esc(item.id)}" class="text-rose-600">ลบ</button>
+      </div>`).join('')}
+    </aside>
+  </div>`;
+}
+function menuForm(id='') {
+  const menu = state.menu.find(m=>String(m.id)===String(id)) || {};
+  const custom = (menu.customAddons || []).map(a=>`${a.label}:${a.price}`).join(', ');
+  openModal(`<div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-3 max-h-[90vh] overflow-y-auto">
+    <div class="flex justify-between"><b>${menu.id?'แก้ไขเมนู':'เพิ่มเมนู'}</b><button data-act="close">✕</button></div>
+    <input id="mfName" value="${esc(menu.name||'')}" class="w-full border rounded p-2 text-sm" placeholder="ชื่อเมนู">
+    <div class="grid grid-cols-2 gap-2">
+      <input id="mfPrice" type="number" value="${Number(menu.price??60)}" class="border rounded p-2 text-sm" placeholder="ราคา">
+      <select id="mfCategory" class="border rounded p-2 text-sm">${state.categories.map(c=>`<option ${menu.category===c?'selected':''}>${esc(c)}</option>`).join('')}</select>
+    </div>
+    <div class="grid grid-cols-2 gap-2">
+      <input id="mfEmoji" value="${esc(menu.emoji||'🍽️')}" class="border rounded p-2 text-sm" placeholder="อีโมจิ">
+      <input id="mfImage" value="${esc(menu.imageUrl||'')}" class="border rounded p-2 text-xs" placeholder="URL รูป">
+    </div>
+    <input id="mfDesc" value="${esc(menu.desc||'')}" class="w-full border rounded p-2 text-sm" placeholder="คำอธิบาย">
+    <input id="mfAddons" value="${esc(custom)}" class="w-full border rounded p-2 text-xs" placeholder="ท็อปปิ้งเฉพาะ เช่น ไข่ดาว:10, หมูกรอบ:20">
+    <select id="mfStock" class="w-full border rounded p-2 text-xs">
+      <option value="">ไม่ผูกสต็อก</option>
+      ${state.inventory.map(i=>`<option value="${esc(i.id)}" ${menu.stockId===i.id?'selected':''}>${esc(i.name)}</option>`).join('')}
+    </select>
+    <input id="mfStockUse" type="number" step="0.1" value="${Number(menu.stockUseQty||1)}" class="w-full border rounded p-2 text-xs" placeholder="ใช้สต็อกต่อจาน">
+    <label class="text-xs"><input id="mfBest" type="checkbox" ${menu.bestSeller?'checked':''}> เมนูแนะนำ</label>
+    <button data-act="save-menu" data-id="${esc(menu.id||'')}" class="w-full p-2.5 rounded-xl bg-emerald-600 text-white text-sm">บันทึกเมนู</button>
+  </div>`);
+}
+function parseCustomAddons(text) {
+  return String(text||'').split(',').map((part,index)=>{
+    const i=part.lastIndexOf(':');
+    const label=(i<0?part:part.slice(0,i)).trim();
+    const price=i<0?0:Number(part.slice(i+1).trim()||0);
+    return { id:`ca_${index}`, label, price:Math.max(0,price) };
+  }).filter(x=>x.label);
+}
 
-      if (state.config.logoDataUrl) {
-        logoBox.innerHTML = `<img src="${escapeHtml(state.config.logoDataUrl)}" alt="โลโก้ร้าน" class="w-full h-full object-cover" />`;
-      } else {
-        logoBox.textContent = '🍽️';
-      }
+/* -------------------------------- Settings -------------------------------- */
 
-      updateSoundButtonUi();
+function settingsView() {
+  const cfg = state.config || {};
+  const paid = state.orders.filter(o=>o.payStatus==='paid' && !o.shiftId);
+  const qr = paid.filter(o=>o.payMethod==='qr').reduce((s,o)=>s+Number(o.total||0),0);
+  const cash = paid.filter(o=>o.payMethod!=='qr').reduce((s,o)=>s+Number(o.total||0),0);
 
-      const tabs = [
-        { id: 'customer', label: '🛒 หน้าร้านลูกค้า' },
-        { id: 'staff', label: '👨‍🍳 คิวครัว & รับเงิน' },
-        { id: 'pos', label: '🧾 POS หน้าร้าน & โต๊ะ' },
-        { id: 'menu_admin', label: '📋 เมนู / หมวดหมู่ / สต็อก' },
-        { id: 'settings', label: '⚙️ ตั้งค่าร้าน & ปิดกะ' }
-      ];
+  return `<div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+    <section class="bg-white p-5 rounded-2xl border space-y-3">
+      <h2 class="font-bold">ตั้งค่าร้าน</h2>
+      <label class="block text-xs">Google Apps Script Web App URL</label>
+      <input id="cfgApi" value="${esc(apiUrl())}" class="w-full border rounded-xl p-2 text-xs">
+      <label class="block text-xs">Webhook Secret ใหม่ (เว้นว่างหากไม่เปลี่ยน)</label>
+      <input id="cfgWebhook" type="password" value="" autocomplete="new-password" class="w-full border rounded-xl p-2 text-xs" placeholder="ไม่แสดงค่าเดิม">
+      <div class="grid grid-cols-2 gap-2">
+        ${settingInput('cfgShop','ชื่อร้าน',cfg.shopName)}
+        ${settingInput('cfgReceiver','ผู้รับเงิน',cfg.receiverName)}
+        ${settingInput('cfgTax','เลขผู้เสียภาษี',cfg.shopTaxId)}
+        ${settingInput('cfgPhone','สาขา / เบอร์โทร',cfg.shopPhone)}
+      </div>
+      ${settingInput('cfgAddress','ที่อยู่ร้าน',cfg.shopAddress)}
+      <div class="grid grid-cols-3 gap-2">
+        ${settingInput('cfgPromptpay','พร้อมเพย์',cfg.promptpayId)}
+        ${settingInput('cfgBank','ธนาคาร',cfg.bankName)}
+        ${settingInput('cfgBankNo','เลขบัญชี',cfg.bankAccountNo)}
+      </div>
+      <label class="block text-xs">ตัวเลือกระดับความเผ็ด คั่นด้วยจุลภาค</label>
+      <input id="cfgSpicyOptions" value="${esc((cfg.spicyOptions||[]).join(', '))}" class="w-full border rounded-xl p-2 text-xs">
+      <label class="text-xs"><input id="cfgSpicyEnabled" type="checkbox" ${cfg.spicyEnabled!==false?'checked':''}> เปิดตัวเลือกระดับความเผ็ด</label>
+      <div class="grid grid-cols-2 gap-2">
+        ${settingInput('cfgBanner','URL แบนเนอร์',cfg.bannerImageUrl)}
+        ${settingInput('cfgLogo','URL โลโก้',cfg.logoDataUrl)}
+        ${settingInput('cfgQr','URL QR สำรอง',cfg.qrImageUrl)}
+        ${settingInput('cfgSignature','URL ลายเซ็น',cfg.signatureImageUrl)}
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="text-xs">PIN พนักงานใหม่</label><input id="cfgStaffPin" type="password" class="w-full border rounded p-2 text-sm" autocomplete="new-password"></div>
+        <div><label class="text-xs">PIN ผู้จัดการใหม่</label><input id="cfgManagerPin" type="password" class="w-full border rounded p-2 text-sm" autocomplete="new-password"></div>
+      </div>
+      <button data-act="save-settings" class="w-full p-2.5 rounded-xl bg-emerald-600 text-white text-sm">บันทึกการตั้งค่า</button>
+    </section>
+    <aside class="bg-white p-5 rounded-2xl border space-y-3 h-fit">
+      <h2 class="font-bold">ปิดกะและจัดการคิว</h2>
+      <div class="p-3 bg-slate-50 rounded-xl text-xs">
+        <div>บิลที่รับเงินแล้ว: <b>${paid.length}</b></div>
+        <div>QR ฿${money(qr)} • เงินสด ฿${money(cash)} • รวม ฿${money(qr+cash)}</div>
+      </div>
+      <div class="flex gap-2">
+        <button data-act="close-shift" class="flex-1 p-2 rounded-xl bg-slate-900 text-white text-xs">บันทึกปิดกะ</button>
+        <button data-act="reset-queue" class="flex-1 p-2 rounded-xl bg-rose-600 text-white text-xs">ล้างคิว</button>
+      </div>
+      <h3 class="font-semibold text-sm">ประวัติปิดกะ</h3>
+      ${(state.shiftReports||[]).slice(0,5).map(s=>`<div class="flex justify-between text-xs border-t py-2"><span>${esc(s.closedAt)} (${Number(s.billCount)} บิล)</span><b>฿${money(s.grandTotal)}</b></div>`).join('') || '<div class="text-xs text-slate-400">ยังไม่มีข้อมูล</div>'}
+    </aside>
+  </div>`;
+}
+function settingInput(id,label,value) {
+  return `<div><label class="block text-xs">${esc(label)}</label><input id="${id}" value="${esc(value||'')}" class="w-full border rounded-xl p-2 text-sm"></div>`;
+}
 
-      const nav = document.getElementById('mainNavTabs');
-      nav.innerHTML = tabs.map(t => {
-        const isActive = activeTab === t.id;
-        return `<button onclick="switchTab('${t.id}')" class="px-4 py-2.5 text-sm font-medium border-b-2 whitespace-nowrap transition ${isActive ? 'border-emerald-600 text-emerald-700' : 'border-transparent text-slate-500 hover:text-slate-800'}">${t.label}</button>`;
-      }).join('');
+/* ----------------------------- Event handling ---------------------------- */
+
+document.addEventListener('click', async event => {
+  const button = event.target.closest('[data-act]');
+  if (!button) return;
+
+  const action = button.dataset.act;
+  const id = button.dataset.id || '';
+
+  try {
+    if (action === 'tab') return switchTab(id);
+    if (action === 'refresh') return loadData(true);
+    if (action === 'sound') return toggleSound();
+    if (action === 'lock') return lockStaff();
+    if (action === 'close') return closeModal();
+    if (action === 'close-qr') { activeQrPaymentModal=null; return closeModal(); }
+    if (action === 'customer-info') return customerInfoModal();
+    if (action === 'search-toggle') {
+      searchQuery = searchQuery ? '' : ' ';
+      render();
+      document.getElementById('searchInput')?.focus();
+      return;
     }
-
-    function switchTab(tabId) {
-      if (tabId !== 'customer' && !staffUnlocked) {
-        promptAndVerifyStaffPin();
-        return;
-      }
-      activeTab = tabId;
-      localStorage.setItem(ACTIVE_TAB_KEY, activeTab);
-      renderAll();
+    if (action === 'category') { selectedCategory=id; return render(); }
+    if (action === 'customize') return customizeModal(id);
+    if (action === 'checkout') return checkoutModal();
+    if (action === 'receipt') return openReceipt(id);
+    if (action === 'qr') {
+      const order = state.orders.find(o=>o.id===id) || getSnapshot(id);
+      return openQr(order);
     }
-
-    function renderAll() {
-      renderHeader();
-      const root = document.getElementById('appRoot');
-      if (activeTab === 'staff' && staffUnlocked) {
-        root.innerHTML = `<div class="max-w-7xl mx-auto px-4 py-5">${renderStaffView()}</div>`;
-      } else if (activeTab === 'pos' && staffUnlocked) {
-        root.innerHTML = `<div class="max-w-7xl mx-auto px-4 py-5">${renderPosView()}</div>`;
-      } else if (activeTab === 'menu_admin' && staffUnlocked) {
-        root.innerHTML = `<div class="max-w-7xl mx-auto px-4 py-5">${renderMenuAdminView()}</div>`;
-      } else if (activeTab === 'settings' && staffUnlocked) {
-        root.innerHTML = `<div class="max-w-7xl mx-auto px-4 py-5">${renderSettingsView()}</div>`;
-      } else {
-        root.innerHTML = renderCustomerView();
-      }
+    if (action === 'copy') {
+      try { await navigator.clipboard.writeText(button.dataset.value || ''); toast('คัดลอกแล้ว','success'); }
+      catch (_) { toast('คัดลอกไม่สำเร็จ','warn'); }
+      return;
     }
-
-    function adjustCartQty(idx, delta) {
-      const item = cart[idx];
+    if (action === 'check-payment') return checkPayment(id);
+    if (action === 'modal-qty') {
+      const el=document.getElementById('modalQty');
+      if (el) el.textContent=String(Math.max(1,Number(el.textContent||1)+Number(button.dataset.delta)));
+      return;
+    }
+    if (action === 'add-cart') {
+      const item=state.menu.find(m=>String(m.id)===String(id));
       if (!item) return;
-      const currentTotalQty = cart.reduce((s, c) => s + Number(c.qty || 1), 0);
-      if (delta > 0 && currentTotalQty >= MAX_CUSTOMER_ITEMS_PER_ORDER) {
-        showToast(`จำกัดสูงสุด ${MAX_CUSTOMER_ITEMS_PER_ORDER} รายการต่อ 1 บิล`, 'warn');
-        return;
-      }
-      const next = Number(item.qty || 1) + delta;
-      if (next <= 0) {
-        cart.splice(idx, 1);
-      } else {
-        item.qty = next;
-      }
-      renderAll();
-    }
-
-    function renderCustomerView() {
-      const cats = ['ทั้งหมด', ...(state.categories || [])];
-      const items = getFilteredMenuItems();
-      const cfg = state.config || {};
-
-      const cartTotal = cart.reduce((s, c) => s + Number(c.price || 0) * Number(c.qty || 1), 0);
-      const cartCount = cart.reduce((s, c) => s + Number(c.qty || 1), 0);
-      const lastCustId = localStorage.getItem(LAST_CUST_ORDER_KEY) || '';
-      const lastCustSnap = lastCustId ? getCustomerOrderSnapshot(lastCustId) : null;
-      const activeLiveOrder = lastCustId ? state.orders.find(o => o.id === lastCustId) : null;
-      const myCurrentOrder = activeLiveOrder || (lastCustSnap && lastCustSnap.status !== 'picked_up' ? lastCustSnap : null);
-
-      const readyOrders = state.orders.filter(o => o.status === 'ready').slice(0, 6);
-      const processingOrders = state.orders.filter(o => o.status !== 'picked_up' && o.status !== 'ready').slice(0, 8);
-
-      const guestBadgeLabel = customerNamePrefill
-        ? `${customerOrderTypePrefill === 'dine_in' ? 'โต๊ะ ' : ''}${customerNamePrefill}`
-        : (customerOrderTypePrefill === 'dine_in' ? 'ทานที่ร้าน' : 'สั่งกลับบ้าน');
-
-      const bannerBgStyle = cfg.bannerImageUrl
-        ? `background-image: url('${escapeHtml(cfg.bannerImageUrl)}'); background-size: cover; background-position: center;`
-        : 'background: linear-gradient(135deg, #1e293b 0%, #0f172a 55%, #064e3b 100%);';
-
-      return `
-        <div class="max-w-3xl mx-auto bg-white min-h-screen shadow-sm ${cartCount > 0 ? 'pb-24' : 'pb-10'}">
-          <!-- ส่วนหัวแบนเนอร์ & โลโก้ทับกลางแบบแอปสั่งอาหาร -->
-          <div class="relative">
-            <div class="h-44 sm:h-52 w-full relative" style="${bannerBgStyle}">
-              <div class="absolute inset-0 bg-black/25"></div>
-
-              <!-- ปุ่มเลือกโต๊ะ/ผู้สั่ง ซ้ายบน -->
-              <button type="button" onclick="openTableAndGuestModal()" class="absolute top-3 left-3 z-10 px-3 py-1.5 rounded-full bg-white/95 hover:bg-white text-slate-900 text-xs font-semibold shadow-xs flex items-center gap-1.5">
-                <span>${escapeHtml(guestBadgeLabel)}</span>
-                <span class="text-slate-400">▾</span>
-              </button>
-
-              <!-- ปุ่มดูบิลของฉัน ขวาบน -->
-              <div class="absolute top-3 right-3 z-10 flex items-center gap-2">
-                ${lastCustId ? `
-                  <button type="button" onclick="openReceiptModal('${escapeHtml(lastCustId)}')" class="relative w-9 h-9 rounded-full bg-white/95 hover:bg-white text-slate-800 shadow-xs flex items-center justify-center text-sm" title="ดูบิลของฉัน">
-                    🧾
-                    <span class="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-rose-500"></span>
-                  </button>
-                ` : ''}
-              </div>
-            </div>
-
-            <!-- โลโก้วงกลมตรงกลางขอบแบนเนอร์ -->
-            <div class="-mt-11 relative z-10 flex flex-col items-center px-4 text-center">
-              <div onclick="handleShopTitleTap()" class="w-22 h-22 w-[88px] h-[88px] rounded-full bg-white p-1 shadow-md border border-slate-100 flex items-center justify-center overflow-hidden cursor-pointer select-none">
-                <div class="w-full h-full rounded-full bg-emerald-600 text-white flex items-center justify-center text-3xl font-bold overflow-hidden">
-                  ${cfg.logoDataUrl ? `<img src="${escapeHtml(cfg.logoDataUrl)}" alt="โลโก้ร้าน" class="w-full h-full object-cover" />` : '🍽️'}
-                </div>
-              </div>
-
-              <h1 onclick="handleShopTitleTap()" class="mt-2.5 text-xl font-bold text-slate-900 cursor-pointer select-none">${escapeHtml(cfg.shopName || 'ครัวป่าแอนฟิลด์')}</h1>
-              ${cfg.shopPhone ? `<p class="text-xs text-slate-500 mt-0.5">${escapeHtml(cfg.shopPhone)}</p>` : ''}
-            </div>
-          </div>
-
-          <!-- แถบหมวดหมู่ & ปุ่มค้นหา -->
-          <div id="customerCategoryStrip" class="sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-slate-100 mt-2">
-            ${renderCategoryStripHtml(cats)}
-          </div>
-
-          ${searchBoxOpen ? `
-            <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-100 flex items-center gap-2">
-              <input id="menuSearchInput" type="text" value="${escapeHtml(searchQuery)}" oninput="handleCustomerSearchInput(this.value)" placeholder="พิมพ์ชื่อเมนูที่ต้องการ..." class="flex-1 px-3.5 py-2 rounded-xl bg-white border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
-              <button type="button" onclick="toggleCustomerSearch()" class="px-3 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-200">ปิด</button>
-            </div>
-          ` : ''}
-
-          <!-- สถานะคิวของลูกค้าปัจจุบัน (ถ้ามีคิวค้างอยู่) -->
-          ${myCurrentOrder ? `
-            <div class="mx-4 mt-4 p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-3">
-              <div>
-                <div class="text-xs font-semibold text-emerald-800">คิวของคุณ: <span class="text-base font-bold">${escapeHtml(myCurrentOrder.queueNo)}</span></div>
-                <div class="text-xs text-emerald-700 mt-0.5">
-                  ${myCurrentOrder.status === 'ready' ? '✅ อาหารพร้อมรับแล้ว!' : (myCurrentOrder.status === 'cooking' ? '👨‍🍳 กำลังปรุงอาหาร' : '⏳ รอตรวจสอบยอดชำระ')} • ยอด ฿${formatMoney(myCurrentOrder.total)}
-                </div>
-              </div>
-              <div class="flex gap-1.5 shrink-0">
-                ${myCurrentOrder.payMethod === 'qr' && myCurrentOrder.payStatus !== 'paid' ? `<button type="button" onclick='openQrPaymentModal(${JSON.stringify(myCurrentOrder).replace(/'/g, "&#39;")})' class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold">สแกน QR</button>` : ''}
-                <button type="button" onclick="openReceiptModal('${escapeHtml(myCurrentOrder.id)}')" class="px-3 py-1.5 rounded-xl bg-white border border-emerald-300 text-emerald-800 text-xs font-semibold">ดูบิล</button>
-              </div>
-            </div>
-          ` : ''}
-
-          <!-- รายการเมนูแยกหมวดหมู่ -->
-          <div id="customerMenuGrouped" class="px-4 py-5 space-y-6">
-            ${renderGroupedCustomerSectionsHtml(items)}
-          </div>
-
-          <!-- กระดานคิวสดของร้าน -->
-          <div class="px-4 pb-6 space-y-3">
-            <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200/80 space-y-3">
-              <h2 class="font-bold text-slate-800 text-sm">📢 สถานะคิวหน้าร้าน</h2>
-              ${readyOrders.length ? `
-                <div>
-                  <div class="text-xs font-semibold text-emerald-700 mb-1.5">✅ พร้อมรับอาหารแล้ว</div>
-                  <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    ${readyOrders.map(o => {
-                      const isMine = lastCustId && o.id === lastCustId;
-                      return `
-                        <div class="p-2.5 rounded-xl border bg-emerald-50 border-emerald-300 text-emerald-900 ${isMine ? 'ring-2 ring-emerald-600' : ''}">
-                          <div class="font-bold text-base">${escapeHtml(o.queueNo)} ${isMine ? '<span class="text-[10px]">(คิวคุณ)</span>' : ''}</div>
-                          <div class="text-xs truncate">${escapeHtml(o.customerName || (isMine ? 'คุณ' : 'ลูกค้า'))}</div>
-                        </div>
-                      `;
-                    }).join('')}
-                  </div>
-                </div>
-              ` : ''}
-
-              <div>
-                <div class="text-xs font-medium text-slate-600 mb-1.5">⏳ กำลังดำเนินการ</div>
-                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  ${processingOrders.length ? processingOrders.map(o => {
-                    const isMine = lastCustId && o.id === lastCustId;
-                    const badgeMap = {
-                      pending_payment: 'รอตรวจสลิป/ชำระ',
-                      pending_cash: 'รอจ่ายเงินสด',
-                      cooking: 'กำลังปรุง'
-                    };
-                    return `
-                      <div class="p-2.5 rounded-xl border bg-white border-slate-200 text-slate-700 ${isMine ? 'ring-2 ring-emerald-500' : ''}">
-                        <div class="font-bold text-sm">${escapeHtml(o.queueNo)} ${isMine ? '<span class="text-[10px] text-emerald-700">(คิวคุณ)</span>' : ''}</div>
-                        <div class="text-xs truncate">${escapeHtml(o.customerName || (isMine ? 'คุณ' : 'ลูกค้า'))}</div>
-                        <div class="text-[11px] font-medium text-amber-700 mt-0.5">${badgeMap[o.status] || escapeHtml(o.status)}</div>
-                      </div>
-                    `;
-                  }).join('') : '<div class="col-span-full text-xs text-slate-400">ไม่มีคิวที่กำลังปรุงหรือรอชำระ</div>'}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- แถบตะกร้าลอยด้านล่างเมื่อมีการเลือกสินค้า -->
-          ${cartCount > 0 ? `
-            <div class="fixed bottom-0 inset-x-0 z-30 bg-white border-t border-slate-200 shadow-lg">
-              <div class="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
-                <div>
-                  <div class="text-xs text-slate-500">เลือกแล้ว ${cartCount}/${MAX_CUSTOMER_ITEMS_PER_ORDER} รายการ</div>
-                  <div class="text-base font-bold text-slate-900">฿${formatMoney(cartTotal)}</div>
-                </div>
-                <button type="button" onclick="openCartCheckoutModal()" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-xs">
-                  ดูตะกร้า & สั่งอาหาร
-                </button>
-              </div>
-            </div>
-          ` : ''}
-        </div>
-      `;
-    }
-
-    function openCartCheckoutModal() {
-      const cartTotal = cart.reduce((s, c) => s + Number(c.price || 0) * Number(c.qty || 1), 0);
-      const cartCount = cart.reduce((s, c) => s + Number(c.qty || 1), 0);
-
-      openModal(`
-        <div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl max-h-[90vh] overflow-y-auto">
-          <div class="flex items-center justify-between">
-            <h3 class="font-bold text-base text-slate-900">ตะกร้าของฉัน (${cartCount}/${MAX_CUSTOMER_ITEMS_PER_ORDER})</h3>
-            <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700 text-xl">✕</button>
-          </div>
-
-          <div class="space-y-2 max-h-56 overflow-y-auto">
-            ${cart.length ? cart.map((c, idx) => `
-              <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex justify-between gap-2">
-                <div class="min-w-0">
-                  <div class="font-semibold text-sm text-slate-800 truncate">${escapeHtml(c.name)}</div>
-                  ${c.spicy ? `<div class="text-xs text-slate-500">ระดับเผ็ด: ${escapeHtml(c.spicy)}</div>` : ''}
-                  ${c.addons && c.addons.length ? `<div class="text-xs text-emerald-700">+ ${escapeHtml(c.addons.join(', '))}</div>` : ''}
-                  ${c.note ? `<div class="text-xs text-amber-700">หมายเหตุ: ${escapeHtml(c.note)}</div>` : ''}
-                  <div class="flex items-center gap-1.5 mt-1.5">
-                    <button onclick="adjustCartQty(${idx}, -1); closeModal(); if(cart.length) openCartCheckoutModal();" class="w-6 h-6 rounded-md bg-white border border-slate-300 text-xs font-bold">-</button>
-                    <span class="text-xs font-semibold px-1">${Number(c.qty || 1)}</span>
-                    <button onclick="adjustCartQty(${idx}, 1); closeModal(); if(cart.length) openCartCheckoutModal();" class="w-6 h-6 rounded-md bg-white border border-slate-300 text-xs font-bold">+</button>
-                  </div>
-                </div>
-                <div class="text-right shrink-0">
-                  <div class="font-bold text-sm text-slate-900">฿${formatMoney(Number(c.price || 0) * Number(c.qty || 1))}</div>
-                  <button onclick="cart.splice(${idx}, 1); closeModal(); if(cart.length) openCartCheckoutModal(); else renderAll();" class="text-xs text-rose-500 hover:underline mt-1">ลบ</button>
-                </div>
-              </div>
-            `).join('') : '<div class="text-center py-6 text-xs text-slate-400">ไม่มีรายการในตะกร้า</div>'}
-          </div>
-
-          <div class="space-y-2.5 pt-2 border-t border-slate-100">
-            <div>
-              <label class="block text-xs font-medium text-slate-600 mb-1">ชื่อผู้สั่ง / โต๊ะ</label>
-              <input id="custNameInput" type="text" value="${escapeHtml(customerNamePrefill)}" placeholder="เช่น คุณเอ / โต๊ะ 2" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
-            </div>
-            <div>
-              <label class="block text-xs font-medium text-slate-600 mb-1">วิธีรับอาหาร</label>
-              <select id="custOrderTypeSelect" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm">
-                <option value="pickup" ${customerOrderTypePrefill === 'pickup' ? 'selected' : ''}>รับกลับบ้าน / รอรับที่จุดรับ</option>
-                <option value="dine_in" ${customerOrderTypePrefill === 'dine_in' ? 'selected' : ''}>ทานที่ร้าน</option>
-              </select>
-            </div>
-            <div>
-              <label class="block text-xs font-medium text-slate-600 mb-1">วิธีชำระเงิน</label>
-              <select id="custPayMethodSelect" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm">
-                <option value="qr">สแกน QR พร้อมเพย์ / โอนเงิน</option>
-                <option value="cash">ชำระเงินสดที่ร้าน</option>
-              </select>
-            </div>
-            <div class="flex items-center justify-between text-base font-bold text-slate-900 pt-1">
-              <span>ยอดรวมสุทธิ</span>
-              <span class="text-emerald-700">฿${formatMoney(cartTotal)}</span>
-            </div>
-            <button ${!cart.length ? 'disabled' : 'onclick="submitCustomerOrder()"'} class="w-full py-2.5 rounded-xl font-semibold text-sm transition ${!cart.length ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-emerald-600 hover:bg-emerald-700 text-white'}">ยืนยันสั่งอาหาร</button>
-          </div>
-        </div>
-      `);
-    }
-
-    function openCustomizeMenuModal(menuId) {
-      const item = state.menu.find(m => m.id === menuId);
-      if (!item) return;
-      const spicyOpts = state.config.spicyOptions && state.config.spicyOptions.length
-        ? state.config.spicyOptions
-        : ['ไม่เผ็ด', 'เผ็ดน้อย', 'เผ็ดกลาง', 'เผ็ดมาก'];
-      const globalAddons = Array.isArray(state.addons) ? state.addons : [];
-      const customAddons = Array.isArray(item.customAddons) ? item.customAddons : [];
-      const allAddons = customAddons.length ? customAddons : globalAddons;
-
-      openModal(`
-        <div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl">
-          <div class="flex items-center justify-between">
-            <h3 class="font-bold text-lg text-slate-900">${escapeHtml(item.name)} (฿${formatMoney(item.price)})</h3>
-            <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700 text-xl">✕</button>
-          </div>
-
-          ${item.useSpicy !== false && state.config.spicyEnabled !== false ? `
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1.5">ระดับความเผ็ด</label>
-              <div class="flex flex-wrap gap-2">
-                ${spicyOpts.map((sp, i) => `
-                  <label class="px-3 py-1.5 rounded-xl border border-slate-200 text-xs cursor-pointer flex items-center gap-1.5">
-                    <input type="radio" name="optSpicy" value="${escapeHtml(sp)}" ${i === 1 ? 'checked' : ''} />
-                    <span>${escapeHtml(sp)}</span>
-                  </label>
-                `).join('')}
-              </div>
-            </div>
-          ` : ''}
-
-          ${item.useAddons !== false && allAddons.length ? `
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1.5">เพิ่มเติม</label>
-              <div class="space-y-1.5">
-                ${allAddons.map(ad => `
-                  <label class="flex items-center justify-between p-2 rounded-xl border border-slate-200 text-xs cursor-pointer">
-                    <span class="flex items-center gap-2">
-                      <input type="checkbox" class="optAddon" value="${escapeHtml(ad.label)}" data-price="${Number(ad.price || 0)}" />
-                      <span>${escapeHtml(ad.label)}</span>
-                    </span>
-                    <span class="font-semibold text-emerald-700">+฿${formatMoney(ad.price)}</span>
-                  </label>
-                `).join('')}
-              </div>
-            </div>
-          ` : ''}
-
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">หมายเหตุเพิ่มเติม</label>
-            <input id="optNoteInput" type="text" placeholder="เช่น ไม่ใส่ผักชี แยกน้ำ" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
-          </div>
-
-          <div class="flex items-center justify-between pt-2 border-t border-slate-100">
-            <div class="flex items-center gap-2">
-              <button onclick="changeModalQty(-1)" class="w-8 h-8 rounded-lg bg-slate-100 font-bold">-</button>
-              <span id="optQtyVal" class="font-bold text-sm w-6 text-center">1</span>
-              <button onclick="changeModalQty(1)" class="w-8 h-8 rounded-lg bg-slate-100 font-bold">+</button>
-            </div>
-            <button onclick="confirmAddToCart('${escapeHtml(item.id)}')" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold">เพิ่มลงตะกร้า</button>
-          </div>
-        </div>
-      `);
-    }
-
-    function changeModalQty(delta) {
-      const el = document.getElementById('optQtyVal');
-      if (!el) return;
-      const next = Math.max(1, Number(el.textContent || 1) + delta);
-      el.textContent = String(next);
-    }
-
-    function confirmAddToCart(menuId) {
-      const item = state.menu.find(m => m.id === menuId);
-      if (!item) return;
-      const qty = Math.max(1, Number(document.getElementById('optQtyVal')?.textContent || 1));
-      const currentTotalQty = cart.reduce((s, c) => s + Number(c.qty || 1), 0);
-      if (currentTotalQty + qty > MAX_CUSTOMER_ITEMS_PER_ORDER) {
-        showToast(`สั่งได้สูงสุด ${MAX_CUSTOMER_ITEMS_PER_ORDER} รายการต่อ 1 บิล`, 'warn');
-        return;
-      }
-
-      const spicyRadio = document.querySelector('input[name="optSpicy"]:checked');
-      const spicy = spicyRadio ? spicyRadio.value : '';
-      const addonEls = Array.from(document.querySelectorAll('.optAddon:checked'));
-      const addons = addonEls.map(el => el.value);
-      const addonPrice = addonEls.reduce((s, el) => s + Number(el.dataset.price || 0), 0);
-      const note = (document.getElementById('optNoteInput')?.value || '').trim();
-      const unitPrice = Number(item.price || 0) + addonPrice;
-
+      const qty=Math.max(1,Number(document.getElementById('modalQty')?.textContent||1));
+      const current=cart.reduce((s,x)=>s+Number(x.qty||1),0);
+      if (current+qty>MAX_QTY) return toast(`สั่งได้สูงสุด ${MAX_QTY} รายการ`,'warn');
+      const addons=[...document.querySelectorAll('.addon-option:checked')];
+      const extra=addons.reduce((s,x)=>{
+        const all=(item.customAddons?.length?item.customAddons:state.addons);
+        const addon=all.find(a=>a.label===x.value);
+        return s+Number(addon?.price||0);
+      },0);
       cart.push({
-        menuId: item.id,
-        name: item.name,
-        price: unitPrice,
-        qty,
-        spicy,
-        addons,
-        note
+        menuId:item.id, name:item.name, price:Number(item.price||0)+extra,
+        qty, spicy:document.querySelector('input[name="spicy"]:checked')?.value||'',
+        addons:addons.map(x=>x.value),
+        note:(document.getElementById('itemNote')?.value||'').trim()
       });
+      closeModal(); render(); return toast('เพิ่มลงตะกร้าแล้ว','success');
+    }
+    if (action === 'cart-qty') {
+      const index=Number(button.dataset.index), delta=Number(button.dataset.delta);
+      if (delta>0 && cart.reduce((s,x)=>s+Number(x.qty||1),0)>=MAX_QTY) return toast(`สั่งได้สูงสุด ${MAX_QTY} รายการ`,'warn');
+      if (!cart[index]) return;
+      cart[index].qty+=delta;
+      if (cart[index].qty<=0) cart.splice(index,1);
+      closeModal(); render(); if(cart.length) checkoutModal(); return;
+    }
+    if (action === 'remove-cart') {
+      cart.splice(Number(button.dataset.index),1);
+      closeModal(); render(); if(cart.length) checkoutModal(); return;
+    }
+    if (action === 'save-customer-info') {
+      customerName=(document.getElementById('customerNameInput')?.value||'').trim();
+      customerOrderType=document.getElementById('customerType')?.value||'pickup';
+      customerTableNo=document.getElementById('customerTable')?.value||'';
+      closeModal(); return render();
+    }
+    if (action === 'submit-customer-order') {
+      const name=(document.getElementById('checkoutName')?.value||'').trim()||'ลูกค้า';
+      const type=document.getElementById('checkoutType')?.value||'pickup';
+      const table=type==='dine_in'?(document.getElementById('checkoutTable')?.value||''):'';
+      const pay=document.getElementById('checkoutPay')?.value||'qr';
+      if (!cart.length) return toast('ตะกร้าว่าง','warn');
+      if (type==='dine_in' && !table) return toast('กรุณาเลือกโต๊ะ','warn');
+
+      const result=await postApi({
+        action:'createOrder',
+        order:{ customerName:name, orderType:type, tableNo:table, items:cart, payMethod:pay }
+      });
+      customerName=name==='ลูกค้า'?'':name;
+      customerOrderType=type;
+      customerTableNo=table;
+      cart=[];
       closeModal();
-      showToast(`เพิ่ม ${item.name} ลงตะกร้าแล้ว`, 'success');
-      renderAll();
-    }
-
-    async function submitCustomerOrder() {
-      if (!cart.length) return;
-      const totalQty = cart.reduce((s, c) => s + Number(c.qty || 1), 0);
-      if (totalQty > MAX_CUSTOMER_ITEMS_PER_ORDER) {
-        showToast(`สั่งได้สูงสุด ${MAX_CUSTOMER_ITEMS_PER_ORDER} รายการต่อ 1 บิล`, 'warn');
-        return;
+      if (result.order) {
+        saveSnapshot(result.order);
+        await loadData(true);
+        if (pay==='qr') openQr(result.order);
+        else { toast(`รับออเดอร์แล้ว คิว ${result.order.queueNo}`,'success'); openReceipt(result.order.id); }
       }
-
-      const customerName = (document.getElementById('custNameInput')?.value || '').trim() || customerNamePrefill || 'ลูกค้า';
-      const orderType = document.getElementById('custOrderTypeSelect')?.value || customerOrderTypePrefill || 'pickup';
-      const payMethod = document.getElementById('custPayMethodSelect')?.value || 'qr';
-      const total = cart.reduce((s, c) => s + Number(c.price || 0) * Number(c.qty || 1), 0);
-
-      customerNamePrefill = customerName === 'ลูกค้า' ? '' : customerName;
-      customerOrderTypePrefill = orderType;
-
-      try {
-        const res = await sendCommandToServer('createOrder', {
-          order: {
-            customerName,
-            orderType,
-            tableNo: '',
-            items: cart.slice(),
-            total,
-            payMethod,
-            slipName: ''
-          }
-        });
-        cart = [];
-        const created = res.order;
-        if (created && created.id) {
-          saveCustomerOrderSnapshot(created);
-          lastCustomerOrderStatus = created.status || '';
-        }
-        closeModal();
-        renderAll();
-
-        if (payMethod === 'qr' && created) {
-          openQrPaymentModal(created);
-        } else if (created) {
-          showToast(`รับออเดอร์แล้ว! หมายเลขคิวของคุณคือ ${created.queueNo}`, 'success');
-          openReceiptModal(created.id);
-        }
-      } catch (err) {
-        showToast(err.message || 'ส่งออเดอร์ไม่สำเร็จ', 'error');
-      }
+      return;
     }
-
-    function openQrPaymentModal(order) {
-      const createdAtMs = Number(order.updatedAtMs || Date.now());
-      activeQrPaymentModal = { orderId: order.id, expiresAt: createdAtMs + 5 * 60 * 1000 };
-      const payAmount = Number(order.total || 0);
-      const promptpay = state.config.promptpayId || '';
-      const qrImg = getDynamicQrImageUrl(promptpay, payAmount, state.config.qrImageUrl || '');
-      const bankInfo = `${state.config.bankName || ''} ${state.config.bankAccountNo || ''} ${state.config.bankAccountName || ''}`.trim();
-      const hasSatang = !Number.isInteger(payAmount);
-
-      openModal(`
-        <div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-xl text-center">
-          <div class="flex items-center justify-between">
-            <h3 class="font-bold text-base text-slate-900">สแกนชำระเงินคิว ${escapeHtml(order.queueNo)}</h3>
-            <button onclick="activeQrPaymentModal = null; closeModal();" class="text-slate-400 hover:text-slate-700 text-xl">✕</button>
-          </div>
-          <div class="text-2xl font-bold text-emerald-700">ยอดชำระ ฿${formatMoney(payAmount)}</div>
-          ${hasSatang ? `<div class="text-xs font-semibold text-amber-800 bg-amber-100 py-1 px-2.5 rounded-lg">QR นี้สร้างตามยอดจริง <b>฿${payAmount.toFixed(2)}</b> กรุณาโอนให้ตรงยอด</div>` : ''}
-          <div id="qrCountdownText" class="text-xs font-medium text-amber-700 bg-amber-50 py-1.5 px-3 rounded-full inline-block">เวลาตรวจสอบ 05:00</div>
-
-          <div class="w-48 h-48 mx-auto rounded-2xl border border-slate-200 bg-slate-50 flex items-center justify-center overflow-hidden">
-            ${qrImg ? `<img src="${escapeHtml(qrImg)}" alt="QR ชำระเงิน" class="w-full h-full object-contain" />` : `<div class="text-xs text-slate-500 p-3">พร้อมเพย์: ${escapeHtml(promptpay || '-')}</div>`}
-          </div>
-
-          <div class="flex justify-center gap-2">
-            ${promptpay ? `<button type="button" onclick="copyTextHelper('${escapeHtml(promptpay)}', 'คัดลอกเลขพร้อมเพย์แล้ว')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-medium text-slate-700">คัดลอกพร้อมเพย์</button>` : ''}
-            <button type="button" onclick="copyTextHelper('${payAmount.toFixed(2)}', 'คัดลอกยอดเงินแล้ว')" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-[11px] font-medium text-emerald-700">คัดลอกยอด ${payAmount.toFixed(2)}</button>
-          </div>
-
-          ${promptpay ? `<div class="text-xs text-slate-600">พร้อมเพย์: <b>${escapeHtml(promptpay)}</b></div>` : ''}
-          ${bankInfo ? `<div class="text-xs text-slate-600 bg-slate-50 p-2.5 rounded-xl">${escapeHtml(bankInfo)}</div>` : ''}
-          <div class="text-[11px] text-slate-400">กรุณาชำระภายใน 5 นาทีเพื่อรักษาคิว</div>
-
-          <div class="flex flex-col gap-2">
-            <button onclick="manualCheckPayment('${escapeHtml(order.id)}')" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold">ตรวจสอบการชำระเงิน</button>
-            <button onclick="activeQrPaymentModal = null; closeModal();" class="w-full py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-medium">ปิดหน้าต่างนี้ (คิวถูกบันทึกแล้ว)</button>
-          </div>
-        </div>
-      `);
+    if (action === 'staff-filter') { staffOrderFilter=id; return render(); }
+    if (action === 'confirm-payment') return confirmPayment(id);
+    if (action === 'status') return changeStatus(id,button.dataset.status);
+    if (action === 'cancel-order') return cancelOrder(id);
+    if (action === 'select-table') { posOrderType='dine_in'; posTableNo=id; return render(); }
+    if (action === 'pos-add') return addPosItem(id);
+    if (action === 'pos-qty') {
+      const i=Number(button.dataset.index);
+      if (!posCart[i]) return;
+      posCart[i].qty+=Number(button.dataset.delta);
+      if(posCart[i].qty<=0) posCart.splice(i,1);
+      return render();
     }
-
-    async function manualCheckPayment(orderId) {
-      try {
-        const apiUrl = getApiUrl();
-        const res = await fetch(`${apiUrl}?action=checkPayment&orderId=${encodeURIComponent(orderId)}&t=${Date.now()}`);
-        const json = await res.json();
-        if (json && json.paid) {
-          if (json.data) applyServerData(json.data);
-          if (json.order) {
-            const prev = getCustomerOrderSnapshot(orderId) || {};
-            saveCustomerOrderSnapshot(Object.assign({}, prev, json.order));
-          }
-          activeQrPaymentModal = null;
-          closeModal();
-          showToast('ยืนยันการชำระเงินแล้ว! กำลังส่งเข้าครัว', 'success');
-          openReceiptModal(orderId);
-          renderAll();
-        } else {
-          showToast('ยังไม่พบยอดโอนตรงกัน กรุณารอสักครู่หรือแจ้งพนักงาน', 'warn');
-        }
-      } catch (e) {
-        showToast('ตรวจสอบยอดเงินไม่สำเร็จ', 'error');
-      }
+    if (action === 'pos-remove') { posCart.splice(Number(button.dataset.index),1); return render(); }
+    if (action === 'submit-pos') return submitPos(button.dataset.pay);
+    if (action === 'move-table') {
+      const from=document.getElementById('moveFrom')?.value;
+      const to=document.getElementById('moveTo')?.value;
+      await staffCommand('moveTable',{fromTable:from,toTable:to});
+      toast('ย้ายโต๊ะแล้ว','success'); return loadData(true);
     }
-
-    function renderStaffView() {
-      const allOrders = state.orders || [];
-      const paidOrders = allOrders.filter(o => o.payStatus === 'paid');
-      const paidTotal = paidOrders.reduce((s, o) => s + Number(o.total || 0), 0);
-      const qrTotal = paidOrders.filter(o => o.payMethod === 'qr').reduce((s, o) => s + Number(o.total || 0), 0);
-      const cashTotal = paidOrders.filter(o => o.payMethod !== 'qr').reduce((s, o) => s + Number(o.total || 0), 0);
-      const pendingCount = allOrders.filter(o => o.status === 'pending_payment' || o.status === 'pending_cash').length;
-      const cookingCount = allOrders.filter(o => o.status === 'cooking').length;
-      const readyCount = allOrders.filter(o => o.status === 'ready').length;
-
-      const filteredOrders = allOrders.filter(o => {
-        if (staffOrderFilter === 'pending') return o.status === 'pending_payment' || o.status === 'pending_cash';
-        if (staffOrderFilter === 'cooking') return o.status === 'cooking';
-        if (staffOrderFilter === 'ready') return o.status === 'ready';
-        if (staffOrderFilter === 'active') return o.status !== 'picked_up';
-        return true;
-      });
-
-      const filterDefs = [
-        { id: 'all', label: `ทั้งหมด (${allOrders.length})` },
-        { id: 'active', label: 'ค้างอยู่' },
-        { id: 'pending', label: `รอชำระ (${pendingCount})` },
-        { id: 'cooking', label: `กำลังปรุง (${cookingCount})` },
-        { id: 'ready', label: `พร้อมรับ (${readyCount})` }
-      ];
-
-      return `
-        <div class="space-y-5">
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div class="bg-white p-4 rounded-2xl border border-slate-200">
-              <div class="text-xs text-slate-500">ยอดรับเงินแล้ว</div>
-              <div class="text-xl font-bold text-emerald-700 mt-1">฿${formatMoney(paidTotal)}</div>
-              <div class="text-[11px] text-slate-500 mt-0.5">QR ฿${formatMoney(qrTotal)} • เงินสด ฿${formatMoney(cashTotal)}</div>
-            </div>
-            <div class="bg-white p-4 rounded-2xl border border-slate-200"><div class="text-xs text-slate-500">รอชำระ/ตรวจ</div><div class="text-xl font-bold text-amber-600 mt-1">${pendingCount} คิว</div></div>
-            <div class="bg-white p-4 rounded-2xl border border-slate-200"><div class="text-xs text-slate-500">กำลังปรุง</div><div class="text-xl font-bold text-sky-700 mt-1">${cookingCount} คิว</div></div>
-            <div class="bg-white p-4 rounded-2xl border border-slate-200"><div class="text-xs text-slate-500">พร้อมรับ</div><div class="text-xl font-bold text-slate-900 mt-1">${readyCount} คิว</div></div>
-          </div>
-
-          <div class="flex gap-2 overflow-x-auto no-scrollbar">
-            ${filterDefs.map(f => {
-              const active = staffOrderFilter === f.id;
-              return `<button onclick="staffOrderFilter='${f.id}'; renderAll();" class="px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition ${active ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'}">${f.label}</button>`;
-            }).join('')}
-          </div>
-
-          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            ${filteredOrders.length ? filteredOrders.map(o => {
-              const itemsHtml = (o.items || []).map(it => `
-                <div class="text-xs text-slate-700">
-                  • <b>${escapeHtml(it.name)}</b> x${Number(it.qty || 1)}
-                  ${it.spicy ? `<span class="text-rose-600">[${escapeHtml(it.spicy)}]</span>` : ''}
-                  ${it.addons && it.addons.length ? `<span class="text-emerald-700">(+${escapeHtml(it.addons.join(', '))})</span>` : ''}
-                  ${it.note ? `<div class="text-amber-700 pl-3">หมายเหตุ: ${escapeHtml(it.note)}</div>` : ''}
-                </div>
-              `).join('');
-
-              return `
-                <div class="bg-white p-4 rounded-2xl border ${o.status === 'ready' ? 'border-emerald-400 ring-1 ring-emerald-300' : 'border-slate-200'} shadow-sm flex flex-col justify-between gap-3">
-                  <div>
-                    <div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
-                      <div>
-                        <span class="font-bold text-lg text-slate-900">${escapeHtml(o.queueNo)}</span>
-                        <span class="text-xs text-slate-500 ml-1">${escapeHtml(o.customerName)}</span>
-                        ${o.tableNo ? `<span class="ml-1 text-xs px-2 py-0.5 rounded bg-slate-100 font-semibold">${escapeHtml(o.tableNo)}</span>` : ''}
-                      </div>
-                      <span class="text-xs font-semibold px-2.5 py-1 rounded-full ${o.payStatus === 'paid' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">${o.payStatus === 'paid' ? 'ชำระแล้ว' : 'ยังไม่ชำระ'}</span>
-                    </div>
-                    <div class="mt-2.5 space-y-1">${itemsHtml}</div>
-                    <div class="mt-2.5 flex items-center justify-between text-xs text-slate-500">
-                      <span>เวลา ${escapeHtml(o.createdAt || '-')} • ${o.payMethod === 'qr' ? 'QR' : 'เงินสด'}</span>
-                      <span class="font-bold text-sm text-slate-900">฿${formatMoney(o.total)}</span>
-                    </div>
-                  </div>
-
-                  <div class="space-y-2 pt-2 border-t border-slate-100">
-                    <div class="flex gap-1.5 flex-wrap">
-                      ${o.payStatus !== 'paid' ? `<button onclick="confirmPaymentManualAction('${escapeHtml(o.id)}')" class="flex-1 py-1.5 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">รับเงิน & ปรุง</button>` : ''}
-                      ${o.status === 'cooking' ? `<button onclick="updateOrderStatusAction('${escapeHtml(o.id)}', 'ready')" class="flex-1 py-1.5 px-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold">พร้อมเสิร์ฟ</button>` : ''}
-                      ${o.status === 'ready' ? `<button onclick="updateOrderStatusAction('${escapeHtml(o.id)}', 'picked_up')" class="flex-1 py-1.5 px-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold">รับแล้ว/ปิดบิล</button>` : ''}
-                    </div>
-                    <div class="flex gap-1.5">
-                      <button onclick="openKitchenTicketModal('${escapeHtml(o.id)}')" class="flex-1 py-1.5 px-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-medium">🍳 ใบส่งครัว</button>
-                      <button onclick="openReceiptModal('${escapeHtml(o.id)}')" class="flex-1 py-1.5 px-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-medium">🧾 ใบเสร็จ</button>
-                      <button onclick="cancelOrderAction('${escapeHtml(o.id)}')" class="py-1.5 px-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-medium">ยกเลิก</button>
-                    </div>
-                  </div>
-                </div>
-              `;
-            }) : '<div class="col-span-full bg-white p-8 rounded-2xl border border-slate-200 text-center text-slate-500 text-sm">ไม่พบออเดอร์ตามตัวกรองนี้</div>'}
-          </div>
-
-          ${state.cancelledOrders && state.cancelledOrders.length ? `
-            <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
-              <h3 class="font-bold text-sm text-slate-800 mb-2.5">🗑️ ประวัติบิลที่ยกเลิก (${state.cancelledOrders.length})</h3>
-              <div class="overflow-x-auto">
-                <table class="w-full text-left text-xs">
-                  <thead><tr class="border-b border-slate-200 text-slate-500"><th class="py-1.5 pr-3">เวลา</th><th class="py-1.5 pr-3">คิว</th><th class="py-1.5 pr-3">ลูกค้า</th><th class="py-1.5 pr-3">ยอด</th><th class="py-1.5 pr-3">เหตุผล</th><th class="py-1.5">ผู้ทำรายการ</th></tr></thead>
-                  <tbody>
-                    ${state.cancelledOrders.slice(0, 10).map(c => `
-                      <tr class="border-b border-slate-100">
-                        <td class="py-1.5 pr-3 whitespace-nowrap">${escapeHtml(c.cancelledAt)}</td>
-                        <td class="py-1.5 pr-3 font-semibold">${escapeHtml(c.queueNo)}</td>
-                        <td class="py-1.5 pr-3">${escapeHtml(c.customerName)}</td>
-                        <td class="py-1.5 pr-3">฿${formatMoney(c.total)}</td>
-                        <td class="py-1.5 pr-3 text-rose-700">${escapeHtml(c.reason)}</td>
-                        <td class="py-1.5">${escapeHtml(c.role)}</td>
-                      </tr>
-                    `).join('')}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          ` : ''}
-        </div>
-      `;
+    if (action === 'table-detail') {
+      const orders=state.orders.filter(o=>o.orderType==='dine_in'&&o.tableNo===id&&o.status!=='picked_up');
+      const total=orders.reduce((s,o)=>s+Number(o.total||0),0);
+      openModal(`<div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-3">
+        <div class="flex justify-between"><b>โต๊ะ ${esc(id)}</b><button data-act="close">✕</button></div>
+        ${orders.map(o=>`<div class="border rounded-xl p-3 text-xs"><b>คิว ${esc(o.queueNo)}</b> • ฿${money(o.total)}<div>${(o.items||[]).map(i=>`${esc(i.name)} × ${i.qty}`).join('<br>')}</div></div>`).join('')||'<div class="text-xs text-slate-400">ไม่มีบิลค้าง</div>'}
+        <div class="font-bold text-right">รวม ฿${money(total)}</div>
+        <button data-act="settle-table" data-id="${esc(id)}" class="w-full p-2 rounded bg-emerald-600 text-white text-xs">เช็กบิลปิดโต๊ะ</button>
+      </div>`);
+      return;
     }
-
-    async function confirmPaymentManualAction(orderId) {
-      try {
-        await sendCommandToServer('confirmPaymentManual', { orderId, slipName: 'manual_verified' });
-        showToast('ยืนยันรับเงินและส่งเข้าครัวแล้ว', 'success');
-        await fetchLatestFromServer(true);
-      } catch (e) {
-        showToast(e.message, 'error');
-      }
+    if (action === 'settle-table') {
+      if (!confirm(`ยืนยันปิดโต๊ะ ${id}?`)) return;
+      await staffCommand('settleTable',{tableNo:id});
+      closeModal(); toast('ปิดโต๊ะแล้ว','success'); return loadData(true);
     }
-
-    async function updateOrderStatusAction(orderId, status) {
-      try {
-        await sendCommandToServer('updateOrderStatus', { orderId, status });
-        if (status === 'ready') playNewOrderBeep();
-        showToast('อัปเดตสถานะเรียบร้อย', 'success');
-        await fetchLatestFromServer(true);
-      } catch (e) {
-        showToast(e.message, 'error');
-      }
-    }
-
-    async function cancelOrderAction(orderId) {
-      const reason = window.prompt('ระบุเหตุผลในการยกเลิกบิลนี้:', 'ลูกค้ายกเลิกรายการ');
-      if (reason === null) return;
-      try {
-        await sendCommandToServer('cancelOrder', { orderId, reason: reason.trim() || 'ยกเลิกบิล' });
-        showToast('ยกเลิกบิล คืนสต็อก และบันทึกประวัติแล้ว', 'warn');
-        await fetchLatestFromServer(true);
-      } catch (e) {
-        showToast(e.message, 'error');
-      }
-    }
-
-    function adjustPosCartQty(idx, delta) {
-      const item = posCart[idx];
-      if (!item) return;
-      const next = Number(item.qty || 1) + delta;
-      if (next <= 0) {
-        posCart.splice(idx, 1);
-      } else {
-        item.qty = next;
-      }
-      renderAll();
-    }
-
-    function openTableDetailModal(tableNo) {
-      const openOrders = state.orders.filter(o => o.orderType === 'dine_in' && o.tableNo === tableNo && o.status !== 'picked_up');
-      const sumTbl = openOrders.reduce((s, o) => s + Number(o.total || 0), 0);
-      openModal(`
-        <div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl">
-          <div class="flex items-center justify-between">
-            <h3 class="font-bold text-base text-slate-900">รายการบิลโต๊ะ ${escapeHtml(tableNo)}</h3>
-            <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700 text-xl">✕</button>
-          </div>
-          <div class="space-y-2 max-h-64 overflow-y-auto">
-            ${openOrders.length ? openOrders.map(o => `
-              <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
-                <div class="flex justify-between font-bold">
-                  <span>คิว ${escapeHtml(o.queueNo)} (${escapeHtml(o.customerName)})</span>
-                  <span>฿${formatMoney(o.total)}</span>
-                </div>
-                ${(o.items || []).map(it => `<div class="text-slate-600">• ${escapeHtml(it.name)} x${Number(it.qty || 1)}</div>`).join('')}
-              </div>
-            `).join('') : '<div class="text-xs text-slate-400 text-center py-4">ไม่มีบิลค้างในโต๊ะนี้</div>'}
-          </div>
-          <div class="flex items-center justify-between font-bold text-sm pt-2 border-t border-slate-100">
-            <span>ยอดรวมโต๊ะ ${escapeHtml(tableNo)}</span>
-            <span class="text-emerald-700">฿${formatMoney(sumTbl)}</span>
-          </div>
-          <div class="flex gap-2">
-            <button onclick="closeModal(); settleTableAction('${escapeHtml(tableNo)}');" class="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold">เช็กบิลปิดโต๊ะ</button>
-            <button onclick="closeModal()" class="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs">ปิด</button>
-          </div>
-        </div>
-      `);
-    }
-
-    function renderPosView() {
-      const tables = state.config.tablesList || ['T01', 'T02', 'T03', 'T04'];
-      const subTotal = posCart.reduce((s, c) => s + Number(c.price || 0) * Number(c.qty || 1), 0);
-      const netTotal = Math.max(0, subTotal - Number(posDiscount || 0));
-
-      return `
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          <div class="lg:col-span-2 space-y-4">
-            <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
-              <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <h2 class="font-bold text-sm text-slate-800">ผังโต๊ะ / จัดการโต๊ะ</h2>
-                <div class="flex gap-2">
-                  <select id="moveFromTable" class="px-2.5 py-1.5 rounded-xl border border-slate-300 text-xs">
-                    ${tables.map(t => `<option value="${escapeHtml(t)}">ย้ายจาก ${escapeHtml(t)}</option>`).join('')}
-                  </select>
-                  <select id="moveToTable" class="px-2.5 py-1.5 rounded-xl border border-slate-300 text-xs">
-                    ${tables.map(t => `<option value="${escapeHtml(t)}">ไปโต๊ะ ${escapeHtml(t)}</option>`).join('')}
-                  </select>
-                  <button onclick="moveTableAction()" class="px-3 py-1.5 rounded-xl bg-slate-800 text-white text-xs font-medium">ย้ายโต๊ะ</button>
-                </div>
-              </div>
-              <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                ${tables.map(t => {
-                  const openOrders = state.orders.filter(o => o.orderType === 'dine_in' && o.tableNo === t && o.status !== 'picked_up');
-                  const sumTbl = openOrders.reduce((s, o) => s + Number(o.total || 0), 0);
-                  const isBusy = openOrders.length > 0;
-                  return `
-                    <div class="p-3 rounded-xl border ${isBusy ? 'bg-amber-50 border-amber-300' : 'bg-slate-50 border-slate-200'}">
-                      <div class="flex items-center justify-between">
-                        <span class="font-bold text-sm">${escapeHtml(t)}</span>
-                        <span class="text-[11px] font-semibold ${isBusy ? 'text-amber-800' : 'text-emerald-700'}">${isBusy ? 'มีลูกค้า' : 'ว่าง'}</span>
-                      </div>
-                      <div class="text-xs text-slate-600 mt-1">${openOrders.length} บิล • ฿${formatMoney(sumTbl)}</div>
-                      ${isBusy ? `
-                        <div class="mt-2 flex gap-1">
-                          <button onclick="openTableDetailModal('${escapeHtml(t)}')" class="flex-1 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 text-[11px] font-semibold">ดูบิล</button>
-                          <button onclick="settleTableAction('${escapeHtml(t)}')" class="flex-1 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold">ปิดโต๊ะ</button>
-                        </div>
-                      ` : `<button onclick="posOrderType='dine_in'; posTableNo='${escapeHtml(t)}'; renderAll();" class="mt-2 w-full py-1 rounded-lg bg-white border border-slate-300 text-xs font-medium">เลือกโต๊ะนี้</button>`}
-                    </div>
-                  `;
-                }).join('')}
-              </div>
-            </div>
-
-            <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
-              <h2 class="font-bold text-sm text-slate-800 mb-3">เลือกเมนูลงบิล POS</h2>
-              <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                ${getOrderedMenu().filter(m => m.available !== false).map(m => `
-                  <button ${m.soldOut ? 'disabled' : `onclick="addPosItem('${escapeHtml(m.id)}')"`} class="p-3 rounded-xl border border-slate-200 text-left hover:border-emerald-500 transition ${m.soldOut ? 'opacity-50 cursor-not-allowed' : ''}">
-                    <div class="font-semibold text-xs text-slate-900 truncate">${escapeHtml(m.name)}</div>
-                    <div class="text-xs font-bold text-emerald-700 mt-1">${m.soldOut ? 'หมดวันนี้' : '฿' + formatMoney(m.price)}</div>
-                  </button>
-                `).join('')}
-              </div>
-            </div>
-          </div>
-
-          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3 h-fit">
-            <h2 class="font-bold text-base text-slate-900">บิล POS หน้าร้าน</h2>
-            <div class="grid grid-cols-2 gap-2">
-              <select onchange="posOrderType = this.value; renderAll();" class="px-2.5 py-2 rounded-xl border border-slate-300 text-xs">
-                <option value="pickup" ${posOrderType === 'pickup' ? 'selected' : ''}>กลับบ้าน</option>
-                <option value="dine_in" ${posOrderType === 'dine_in' ? 'selected' : ''}>ทานที่ร้าน</option>
-              </select>
-              <select onchange="posTableNo = this.value;" class="px-2.5 py-2 rounded-xl border border-slate-300 text-xs" ${posOrderType !== 'dine_in' ? 'disabled' : ''}>
-                ${tables.map(t => `<option value="${escapeHtml(t)}" ${posTableNo === t ? 'selected' : ''}>โต๊ะ ${escapeHtml(t)}</option>`).join('')}
-              </select>
-            </div>
-            <input id="posCustName" type="text" placeholder="ชื่อลูกค้า (ถ้ามี)" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
-
-            <div class="space-y-1.5 max-h-52 overflow-y-auto">
-              ${posCart.length ? posCart.map((c, idx) => `
-                <div class="flex items-center justify-between text-xs bg-slate-50 p-2 rounded-xl gap-2">
-                  <span class="truncate">${escapeHtml(c.name)}</span>
-                  <div class="flex items-center gap-1.5 shrink-0">
-                    <button onclick="adjustPosCartQty(${idx}, -1)" class="w-5 h-5 rounded bg-white border border-slate-300 font-bold">-</button>
-                    <span class="font-semibold">${Number(c.qty || 1)}</span>
-                    <button onclick="adjustPosCartQty(${idx}, 1)" class="w-5 h-5 rounded bg-white border border-slate-300 font-bold">+</button>
-                    <span class="font-bold ml-1">฿${formatMoney(Number(c.price || 0) * Number(c.qty || 1))}</span>
-                    <button onclick="posCart.splice(${idx}, 1); renderAll();" class="text-rose-600 ml-1">✕</button>
-                  </div>
-                </div>
-              `).join('') : '<div class="text-xs text-slate-400 text-center py-4">ยังไม่ได้เลือกเมนู</div>'}
-            </div>
-
-            <div class="flex items-center justify-between text-xs">
-              <span>ส่วนลด (บาท)</span>
-              <input type="number" min="0" value="${Number(posDiscount || 0)}" onchange="posDiscount = Math.max(0, Number(this.value || 0)); renderAll();" class="w-24 px-2 py-1 rounded-lg border border-slate-300 text-right" />
-            </div>
-            <div class="flex items-center justify-between font-bold text-base pt-2 border-t border-slate-100">
-              <span>ยอดสุทธิ</span>
-              <span class="text-emerald-700">฿${formatMoney(netTotal)}</span>
-            </div>
-
-            <div class="grid grid-cols-2 gap-2">
-              <button ${!posCart.length ? 'disabled' : "onclick=\"submitPosOrder('cash')\""} class="py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 text-white text-xs font-semibold">รับเงินสด</button>
-              <button ${!posCart.length ? 'disabled' : "onclick=\"submitPosOrder('qr')\""} class="py-2 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:bg-slate-200 text-white text-xs font-semibold">โอน/QR</button>
-            </div>
-          </div>
-        </div>
-      `;
-    }
-
-    function addPosItem(menuId) {
-      const m = state.menu.find(x => x.id === menuId);
-      if (!m) return;
-      const existing = posCart.find(c => c.menuId === m.id && !c.note);
-      if (existing) {
-        existing.qty += 1;
-      } else {
-        posCart.push({ menuId: m.id, name: m.name, price: Number(m.price || 0), qty: 1, spicy: '', addons: [], note: '' });
-      }
-      renderAll();
-    }
-
-    async function submitPosOrder(payMethod) {
-      if (!posCart.length) return;
-      const customerName = (document.getElementById('posCustName')?.value || '').trim() || (posOrderType === 'dine_in' ? `โต๊ะ ${posTableNo}` : 'ลูกค้าหน้าร้าน');
-      try {
-        const res = await sendCommandToServer('createPosOrder', {
-          order: {
-            customerName,
-            orderType: posOrderType,
-            tableNo: posOrderType === 'dine_in' ? posTableNo : '',
-            items: posCart.slice(),
-            discount: Number(posDiscount || 0),
-            payMethod,
-            payStatus: 'paid'
-          }
-        });
-        posCart = [];
-        posDiscount = 0;
-        showToast(`เปิดบิล POS คิว ${res.order?.queueNo || ''} สำเร็จ`, 'success');
-        await fetchLatestFromServer(true);
-        if (res.order?.id) openReceiptModal(res.order.id);
-      } catch (e) {
-        showToast(e.message, 'error');
-      }
-    }
-
-    async function moveTableAction() {
-      const fromTable = document.getElementById('moveFromTable')?.value;
-      const toTable = document.getElementById('moveToTable')?.value;
-      if (!fromTable || !toTable || fromTable === toTable) return;
-      try {
-        await sendCommandToServer('moveTable', { fromTable, toTable });
-        showToast(`ย้ายโต๊ะ ${fromTable} ไป ${toTable} แล้ว`, 'success');
-        await fetchLatestFromServer(true);
-      } catch (e) {
-        showToast(e.message, 'error');
-      }
-    }
-
-    async function settleTableAction(tableNo) {
-      if (!window.confirm(`ยืนยันเช็กบิลและปิดโต๊ะ ${tableNo}?`)) return;
-      try {
-        await sendCommandToServer('settleTable', { tableNo });
-        showToast(`ปิดโต๊ะ ${tableNo} เรียบร้อย`, 'success');
-        await fetchLatestFromServer(true);
-      } catch (e) {
-        showToast(e.message, 'error');
-      }
-    }
-
-    function renderMenuAdminView() {
-      const menus = getOrderedMenu();
-      const invs = state.inventory || [];
-      const cats = state.categories || [];
-      const addons = state.addons || [];
-
-      return `
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          <div class="lg:col-span-2 space-y-4">
-            <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
-              <div class="flex items-center justify-between">
-                <h2 class="font-bold text-base text-slate-900">รายการเมนู (${menus.length})</h2>
-                <button onclick="openMenuFormModal(null)" class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">+ เพิ่มเมนูใหม่</button>
-              </div>
-              <div class="divide-y divide-slate-100">
-                ${menus.map(m => `
-                  <div class="py-3 flex items-center justify-between gap-3">
-                    <div class="min-w-0">
-                      <div class="font-semibold text-sm text-slate-900 flex items-center gap-2 flex-wrap">
-                        <span>${escapeHtml(m.name)}</span>
-                        <span class="text-emerald-700">฿${formatMoney(m.price)}</span>
-                        <span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">${escapeHtml(m.category)}</span>
-                        ${m.soldOut ? '<span class="text-[11px] px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-semibold">หมดวันนี้</span>' : ''}
-                      </div>
-                    </div>
-                    <div class="flex items-center gap-1.5 shrink-0">
-                      <button onclick="toggleSoldOutAction('${escapeHtml(m.id)}', ${!m.soldOut})" class="px-2.5 py-1 rounded-lg text-xs font-medium ${m.soldOut ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'}">${m.soldOut ? 'เปิดขาย' : 'หมดวันนี้'}</button>
-                      <button onclick="openMenuFormModal('${escapeHtml(m.id)}')" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs">แก้ไข</button>
-                      <button onclick="deleteMenuAction('${escapeHtml(m.id)}')" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs">ลบ</button>
-                    </div>
-                  </div>
-                `).join('')}
-              </div>
-            </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
-                <h3 class="font-bold text-sm text-slate-900">หมวดหมู่เมนู</h3>
-                <div class="flex gap-2">
-                  <input id="newCatInput" type="text" placeholder="ชื่อหมวดหมู่ใหม่" class="flex-1 px-3 py-1.5 rounded-xl border border-slate-300 text-xs" />
-                  <button onclick="addCategoryAction()" class="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-semibold">เพิ่ม</button>
-                </div>
-                <div class="flex flex-wrap gap-1.5">
-                  ${cats.map(c => `
-                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 text-xs text-slate-700">
-                      <span>${escapeHtml(c)}</span>
-                      <button onclick="removeCategoryAction('${escapeHtml(c)}')" class="text-rose-600 font-bold">✕</button>
-                    </span>
-                  `).join('')}
-                </div>
-              </div>
-
-              <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
-                <h3 class="font-bold text-sm text-slate-900">ท็อปปิ้งกลางของร้าน</h3>
-                <div class="flex gap-2">
-                  <input id="newAddonLabel" type="text" placeholder="เช่น ไข่ดาว" class="flex-1 px-3 py-1.5 rounded-xl border border-slate-300 text-xs" />
-                  <input id="newAddonPrice" type="number" placeholder="ราคา" class="w-20 px-2.5 py-1.5 rounded-xl border border-slate-300 text-xs" />
-                  <button onclick="addGlobalAddonAction()" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold">เพิ่ม</button>
-                </div>
-                <div class="space-y-1.5 max-h-36 overflow-y-auto">
-                  ${addons.map(ad => `
-                    <div class="flex items-center justify-between text-xs bg-slate-50 px-2.5 py-1.5 rounded-xl">
-                      <span>${escapeHtml(ad.label)} (+฿${formatMoney(ad.price)})</span>
-                      <button onclick="removeGlobalAddonAction('${escapeHtml(ad.id)}')" class="text-rose-600">ลบ</button>
-                    </div>
-                  `).join('')}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3 h-fit">
-            <h2 class="font-bold text-base text-slate-900">สต็อกวัตถุดิบ</h2>
-            <div class="space-y-2">
-              <input id="invNameInput" type="text" placeholder="ชื่อวัตถุดิบ เช่น อกไก่ กะเพรา" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
-              <div class="grid grid-cols-3 gap-2">
-                <input id="invQtyInput" type="number" step="0.1" placeholder="คงเหลือ" class="px-2.5 py-2 rounded-xl border border-slate-300 text-xs" />
-                <input id="invUnitInput" type="text" placeholder="หน่วย" value="กก." class="px-2.5 py-2 rounded-xl border border-slate-300 text-xs" />
-                <input id="invMinInput" type="number" step="0.1" placeholder="ขั้นต่ำ" value="1" class="px-2.5 py-2 rounded-xl border border-slate-300 text-xs" />
-              </div>
-              <button onclick="saveInventoryAction()" class="w-full py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold">บันทึกสต็อก</button>
-            </div>
-
-            <div class="divide-y divide-slate-100 pt-2">
-              ${invs.length ? invs.map(iv => `
-                <div class="py-2 flex items-center justify-between text-xs">
-                  <div>
-                    <div class="font-semibold text-slate-800">${escapeHtml(iv.name)}</div>
-                    <div class="${Number(iv.qty) <= Number(iv.minQty) ? 'text-rose-600 font-semibold' : 'text-slate-500'}">คงเหลือ ${Number(iv.qty)} ${escapeHtml(iv.unit)} (ขั้นต่ำ ${Number(iv.minQty)})</div>
-                  </div>
-                  <button onclick="deleteInventoryAction('${escapeHtml(iv.id)}')" class="text-rose-600 hover:underline">ลบ</button>
-                </div>
-              `).join('') : '<div class="text-xs text-slate-400 py-3">ยังไม่มีรายการสต็อก</div>'}
-            </div>
-          </div>
-        </div>
-      `;
-    }
-
-    async function addCategoryAction() {
-      const name = (document.getElementById('newCatInput')?.value || '').trim();
-      if (!name) return;
-      const next = Array.from(new Set([...(state.categories || []), name]));
-      try {
-        await sendCommandToServer('saveCategories', { categories: next });
-        showToast('บันทึกหมวดหมู่แล้ว', 'success');
-        await fetchLatestFromServer(true);
-      } catch (e) {
-        showToast(e.message, 'error');
-      }
-    }
-
-    async function removeCategoryAction(catName) {
-      const next = (state.categories || []).filter(c => c !== catName);
-      if (!next.length) return showToast('ต้องมีหมวดหมู่อย่างน้อย 1 หมวดหมู่', 'warn');
-      try {
-        await sendCommandToServer('saveCategories', { categories: next });
-        showToast('ลบหมวดหมู่แล้ว', 'success');
-        await fetchLatestFromServer(true);
-      } catch (e) {
-        showToast(e.message, 'error');
-      }
-    }
-
-    async function addGlobalAddonAction() {
-      const label = (document.getElementById('newAddonLabel')?.value || '').trim();
-      const price = Math.max(0, Number(document.getElementById('newAddonPrice')?.value || 0));
-      if (!label) return showToast('กรุณากรอกชื่อท็อปปิ้ง', 'warn');
-      const next = [...(state.addons || []), { id: 'a_' + Date.now(), label, price }];
-      try {
-        await sendCommandToServer('saveAddons', { addons: next });
-        showToast('เพิ่มท็อปปิ้งกลางแล้ว', 'success');
-        await fetchLatestFromServer(true);
-      } catch (e) {
-        showToast(e.message, 'error');
-      }
-    }
-
-    async function removeGlobalAddonAction(addonId) {
-      const next = (state.addons || []).filter(a => a.id !== addonId);
-      try {
-        await sendCommandToServer('saveAddons', { addons: next });
-        showToast('ลบท็อปปิ้งแล้ว', 'success');
-        await fetchLatestFromServer(true);
-      } catch (e) {
-        showToast(e.message, 'error');
-      }
-    }
-
-    function openMenuFormModal(menuId) {
-      const existing = menuId ? state.menu.find(m => m.id === menuId) : null;
-      const cats = state.categories || ['จานหลัก'];
-      const invs = state.inventory || [];
-      const customAddonText = Array.isArray(existing?.customAddons) && existing.customAddons.length
-        ? existing.customAddons.map(a => `${a.label}:${Number(a.price || 0)}`).join(', ')
-        : '';
-
-      openModal(`
-        <div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-3 shadow-xl max-h-[90vh] overflow-y-auto">
-          <div class="flex items-center justify-between">
-            <h3 class="font-bold text-base">${existing ? 'แก้ไขเมนู' : 'เพิ่มเมนูใหม่'}</h3>
-            <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700 text-xl">✕</button>
-          </div>
-          <input id="mfName" type="text" value="${escapeHtml(existing?.name || '')}" placeholder="ชื่อเมนู" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
-          <div class="grid grid-cols-2 gap-2">
-            <input id="mfPrice" type="number" value="${Number(existing?.price ?? 60)}" placeholder="ราคา (บาท)" class="px-3 py-2 rounded-xl border border-slate-300 text-sm" />
-            <select id="mfCat" class="px-3 py-2 rounded-xl border border-slate-300 text-sm">
-              ${cats.map(c => `<option value="${escapeHtml(c)}" ${(existing?.category || cats[0]) === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
-            </select>
-          </div>
-          <div class="grid grid-cols-2 gap-2">
-            <input id="mfEmoji" type="text" value="${escapeHtml(existing?.emoji || '🍽️')}" placeholder="อีโมจิ" class="px-3 py-2 rounded-xl border border-slate-300 text-sm" />
-            <input id="mfImageUrl" type="text" value="${escapeHtml(existing?.imageUrl || '')}" placeholder="ลิงก์รูปภาพ หรืออัปโหลดด้านล่าง" class="px-3 py-2 rounded-xl border border-slate-300 text-xs" />
-          </div>
-          <div>
-            <label class="block text-[11px] text-slate-500 mb-1">อัปโหลดรูปเมนูจากเครื่อง</label>
-            <input type="file" accept="image/*" onchange="handleImageUploadToInput(this, 'mfImageUrl', 300)" class="block w-full text-xs text-slate-600" />
-          </div>
-          <input id="mfDesc" type="text" value="${escapeHtml(existing?.desc || '')}" placeholder="คำอธิบายสั้นๆ" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
-          <div>
-            <label class="block text-[11px] text-slate-500 mb-1">ท็อปปิ้งเฉพาะเมนูนี้ (รูปแบบ ชื่อ:ราคา คั่นด้วยจุลภาค เช่น ไข่ดาวสุก:10, หมูกรอบ:20)</label>
-            <input id="mfCustomAddons" type="text" value="${escapeHtml(customAddonText)}" placeholder="เว้นว่างหากใช้ท็อปปิ้งกลางของร้าน" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
-          </div>
-          <div class="grid grid-cols-2 gap-2">
-            <select id="mfStockId" class="px-3 py-2 rounded-xl border border-slate-300 text-xs">
-              <option value="">ไม่ผูกสต็อก</option>
-              ${invs.map(iv => `<option value="${escapeHtml(iv.id)}" ${existing?.stockId === iv.id ? 'selected' : ''}>ผูก: ${escapeHtml(iv.name)}</option>`).join('')}
-            </select>
-            <input id="mfStockUseQty" type="number" step="0.1" value="${Number(existing?.stockUseQty || 1)}" placeholder="ตัดสต็อก/จาน" class="px-3 py-2 rounded-xl border border-slate-300 text-xs" />
-          </div>
-          <label class="flex items-center gap-2 text-xs">
-            <input id="mfBestSeller" type="checkbox" ${existing?.bestSeller ? 'checked' : ''} />
-            <span>เมนูแนะนำ</span>
-          </label>
-          <button onclick="saveMenuFromModal('${escapeHtml(existing?.id || '')}')" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold">บันทึกเมนู</button>
-        </div>
-      `);
-    }
-
-    function parseCustomAddonsInput(rawStr) {
-      const parts = String(rawStr || '').split(',').map(s => s.trim()).filter(Boolean);
-      return parts.map((p, idx) => {
-        const idxColon = p.lastIndexOf(':');
-        if (idxColon === -1) {
-          return { id: 'ca_' + idx, label: p, price: 0 };
-        }
-        const label = p.slice(0, idxColon).trim();
-        const price = Math.max(0, Number(p.slice(idxColon + 1).trim() || 0));
-        return { id: 'ca_' + idx, label, price };
-      }).filter(x => x.label);
-    }
-
-    async function saveMenuFromModal(existingId) {
-      const name = (document.getElementById('mfName')?.value || '').trim();
-      if (!name) return showToast('กรุณากรอกชื่อเมนู', 'warn');
-      const existing = existingId ? state.menu.find(m => m.id === existingId) : null;
-      const customAddons = parseCustomAddonsInput(document.getElementById('mfCustomAddons')?.value || '');
-
-      const item = {
-        id: existingId || ('m_' + Date.now()),
+    if (action === 'menu-form') return menuForm(id);
+    if (action === 'save-menu') {
+      const name=(document.getElementById('mfName')?.value||'').trim();
+      if(!name) return toast('กรุณากรอกชื่อเมนู','warn');
+      const existing=state.menu.find(m=>String(m.id)===String(id))||{};
+      const item={
+        id:id||('m_'+crypto.randomUUID()),
         name,
-        price: Math.max(0, Number(document.getElementById('mfPrice')?.value || 0)),
-        category: document.getElementById('mfCat')?.value || 'จานหลัก',
-        emoji: (document.getElementById('mfEmoji')?.value || '🍽️').trim(),
-        imageUrl: (document.getElementById('mfImageUrl')?.value || '').trim(),
-        desc: (document.getElementById('mfDesc')?.value || '').trim(),
-        stockId: document.getElementById('mfStockId')?.value || '',
-        stockUseQty: Math.max(0.1, Number(document.getElementById('mfStockUseQty')?.value || 1)),
-        bestSeller: Boolean(document.getElementById('mfBestSeller')?.checked),
-        available: true,
-        useSpicy: existing?.useSpicy !== false,
-        useAddons: existing?.useAddons !== false,
-        customAddons,
-        soldOut: existing?.soldOut || false
+        price:Math.max(0,Number(document.getElementById('mfPrice')?.value||0)),
+        category:document.getElementById('mfCategory')?.value||'จานหลัก',
+        emoji:document.getElementById('mfEmoji')?.value||'🍽️',
+        imageUrl:document.getElementById('mfImage')?.value||'',
+        desc:document.getElementById('mfDesc')?.value||'',
+        customAddons:parseCustomAddons(document.getElementById('mfAddons')?.value),
+        stockId:document.getElementById('mfStock')?.value||'',
+        stockUseQty:Math.max(0,Number(document.getElementById('mfStockUse')?.value||1)),
+        bestSeller:Boolean(document.getElementById('mfBest')?.checked),
+        available:true,
+        useSpicy:existing.useSpicy!==false,
+        useAddons:existing.useAddons!==false,
+        soldOut:Boolean(existing.soldOut)
       };
-      try {
-        await sendCommandToServer('saveMenu', { item });
-        closeModal();
-        showToast('บันทึกเมนูแล้ว', 'success');
-        await fetchLatestFromServer(true);
-      } catch (e) {
-        showToast(e.message, 'error');
-      }
+      await staffCommand('saveMenu',{item});
+      closeModal(); toast('บันทึกเมนูแล้ว','success'); return loadData(true);
     }
-
-    async function toggleSoldOutAction(menuId, soldOut) {
-      try {
-        await sendCommandToServer('toggleSoldOut', { menuId, soldOut });
-        showToast('อัปเดตสถานะเมนูแล้ว', 'success');
-        await fetchLatestFromServer(true);
-      } catch (e) {
-        showToast(e.message, 'error');
-      }
+    if (action === 'soldout') {
+      await staffCommand('toggleSoldOut',{menuId:id,soldOut:button.dataset.value==='true'});
+      return loadData(true);
     }
-
-    async function deleteMenuAction(menuId) {
-      if (!window.confirm('ยืนยันลบเมนูนี้?')) return;
-      try {
-        await sendCommandToServer('deleteMenu', { menuId });
-        showToast('ลบเมนูแล้ว', 'success');
-        await fetchLatestFromServer(true);
-      } catch (e) {
-        showToast(e.message, 'error');
-      }
+    if (action === 'delete-menu') {
+      if(!confirm('ยืนยันลบเมนูนี้?')) return;
+      await staffCommand('deleteMenu',{menuId:id}); return loadData(true);
     }
-
-    async function saveInventoryAction() {
-      const name = (document.getElementById('invNameInput')?.value || '').trim();
-      if (!name) return showToast('กรุณากรอกชื่อวัตถุดิบ', 'warn');
-      const item = {
-        id: 'inv_' + name.toLowerCase().replace(/\s+/g, '_'),
+    if (action === 'add-category') {
+      const name=(document.getElementById('newCategory')?.value||'').trim();
+      if(!name) return;
+      await staffCommand('saveCategories',{categories:[...new Set([...state.categories,name])]});
+      return loadData(true);
+    }
+    if (action === 'remove-category') {
+      const next=state.categories.filter(x=>x!==id);
+      if(!next.length) return toast('ต้องมีอย่างน้อยหนึ่งหมวดหมู่','warn');
+      await staffCommand('saveCategories',{categories:next}); return loadData(true);
+    }
+    if (action === 'add-addon') {
+      const label=(document.getElementById('addonName')?.value||'').trim();
+      const price=Math.max(0,Number(document.getElementById('addonPrice')?.value||0));
+      if(!label) return toast('กรอกชื่อท็อปปิ้ง','warn');
+      await staffCommand('saveAddons',{addons:[...state.addons,{id:'a_'+crypto.randomUUID(),label,price}]});
+      return loadData(true);
+    }
+    if (action === 'remove-addon') {
+      await staffCommand('saveAddons',{addons:state.addons.filter(a=>a.id!==id)});
+      return loadData(true);
+    }
+    if (action === 'save-inventory') {
+      const name=(document.getElementById('invName')?.value||'').trim();
+      if(!name) return toast('กรอกชื่อวัตถุดิบ','warn');
+      const item={
+        id:'inv_'+name.toLowerCase().replace(/\s+/g,'_'),
         name,
-        qty: Number(document.getElementById('invQtyInput')?.value || 0),
-        unit: (document.getElementById('invUnitInput')?.value || 'ชิ้น').trim(),
-        minQty: Number(document.getElementById('invMinInput')?.value || 0)
+        qty:Number(document.getElementById('invQty')?.value||0),
+        unit:(document.getElementById('invUnit')?.value||'ชิ้น').trim(),
+        minQty:Number(document.getElementById('invMin')?.value||0)
       };
-      try {
-        await sendCommandToServer('saveInventory', { item });
-        showToast('บันทึกสต็อกแล้ว', 'success');
-        await fetchLatestFromServer(true);
-      } catch (e) {
-        showToast(e.message, 'error');
-      }
+      await staffCommand('saveInventory',{item}); return loadData(true);
     }
-
-    async function deleteInventoryAction(inventoryId) {
-      try {
-        await sendCommandToServer('deleteInventory', { inventoryId });
-        showToast('ลบสต็อกแล้ว', 'success');
-        await fetchLatestFromServer(true);
-      } catch (e) {
-        showToast(e.message, 'error');
-      }
+    if (action === 'delete-inventory') {
+      await staffCommand('deleteInventory',{inventoryId:id}); return loadData(true);
     }
-
-    function renderSettingsView() {
-      const cfg = state.config || {};
-      const spicyStr = Array.isArray(cfg.spicyOptions) && cfg.spicyOptions.length
-        ? cfg.spicyOptions.join(', ')
-        : 'ไม่เผ็ด, เผ็ดน้อย, เผ็ดกลาง, เผ็ดมาก';
-
-      const paidOrders = (state.orders || []).filter(o => o.payStatus === 'paid' && !o.shiftId);
-      const estQr = paidOrders.filter(o => o.payMethod === 'qr').reduce((s, o) => s + Number(o.total || 0), 0);
-      const estCash = paidOrders.filter(o => o.payMethod !== 'qr').reduce((s, o) => s + Number(o.total || 0), 0);
-
-      return `
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
-            <h2 class="font-bold text-base text-slate-900">ตั้งค่าการเชื่อมต่อและข้อมูลร้าน</h2>
-            <div>
-              <label class="block text-xs font-medium text-slate-600 mb-1">Google Apps Script Web App URL</label>
-              <input id="cfgApiUrl" type="text" value="${escapeHtml(getApiUrl())}" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
-            </div>
-            <div>
-              <label class="block text-xs font-medium text-slate-600 mb-1">รหัสลับยืนยัน Webhook รับยอดโอน (Webhook Secret)</label>
-              <input id="cfgWebhookSecret" type="text" value="${escapeHtml(cfg.webhookSecret || '')}" placeholder="ตั้งรหัสลับสำหรับระบบรับแจ้งเตือนยอดโอน" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div><label class="block text-xs font-medium text-slate-600 mb-1">ชื่อร้าน</label><input id="cfgShopName" type="text" value="${escapeHtml(cfg.shopName || '')}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" /></div>
-              <div><label class="block text-xs font-medium text-slate-600 mb-1">ผู้รับเงิน / ผู้ออกบิล</label><input id="cfgReceiverName" type="text" value="${escapeHtml(cfg.receiverName || '')}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" /></div>
-              <div><label class="block text-xs font-medium text-slate-600 mb-1">เลขประจำตัวผู้เสียภาษี</label><input id="cfgTaxId" type="text" value="${escapeHtml(cfg.shopTaxId || '')}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" /></div>
-              <div><label class="block text-xs font-medium text-slate-600 mb-1">สาขา / เบอร์โทรร้าน</label><input id="cfgPhone" type="text" value="${escapeHtml(cfg.shopPhone || '')}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" /></div>
-            </div>
-            <div><label class="block text-xs font-medium text-slate-600 mb-1">ที่อยู่ร้าน</label><input id="cfgAddress" type="text" value="${escapeHtml(cfg.shopAddress || '')}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" /></div>
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <div><label class="block text-xs font-medium text-slate-600 mb-1">พร้อมเพย์</label><input id="cfgPromptpay" type="text" value="${escapeHtml(cfg.promptpayId || '')}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" /></div>
-              <div><label class="block text-xs font-medium text-slate-600 mb-1">ธนาคาร</label><input id="cfgBankName" type="text" value="${escapeHtml(cfg.bankName || '')}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" /></div>
-              <div><label class="block text-xs font-medium text-slate-600 mb-1">เลขบัญชี</label><input id="cfgBankNo" type="text" value="${escapeHtml(cfg.bankAccountNo || '')}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" /></div>
-            </div>
-
-            <div class="space-y-2">
-              <label class="flex items-center gap-2 text-xs font-medium text-slate-700">
-                <input id="cfgSpicyEnabled" type="checkbox" ${cfg.spicyEnabled !== false ? 'checked' : ''} />
-                <span>เปิดใช้งานตัวเลือกระดับความเผ็ด</span>
-              </label>
-              <div>
-                <label class="block text-xs font-medium text-slate-600 mb-1">ตัวเลือกระดับความเผ็ด (คั่นด้วยจุลภาค)</label>
-                <input id="cfgSpicyOptions" type="text" value="${escapeHtml(spicyStr)}" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs" />
-              </div>
-            </div>
-
-            <div class="space-y-2 pt-1">
-              <div>
-                <label class="block text-xs font-medium text-slate-600 mb-1">รูปแบนเนอร์ด้านบนหน้าร้าน (URL หรืออัปโหลดไฟล์)</label>
-                <div class="flex gap-2 items-center">
-                  <input id="cfgBannerUrl" type="text" value="${escapeHtml(cfg.bannerImageUrl || '')}" class="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs" />
-                  <input type="file" accept="image/*" onchange="handleImageUploadToInput(this, 'cfgBannerUrl', 360)" class="text-xs w-44" />
-                </div>
-              </div>
-              <div>
-                <label class="block text-xs font-medium text-slate-600 mb-1">รูป QR สำรอง (ใช้กรณีไม่ระบุพร้อมเพย์)</label>
-                <div class="flex gap-2 items-center">
-                  <input id="cfgQrUrl" type="text" value="${escapeHtml(cfg.qrImageUrl || '')}" class="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs" />
-                  <input type="file" accept="image/*" onchange="handleImageUploadToInput(this, 'cfgQrUrl', 320)" class="text-xs w-44" />
-                </div>
-              </div>
-              <div>
-                <label class="block text-xs font-medium text-slate-600 mb-1">รูปโลโก้ร้าน (URL หรืออัปโหลดไฟล์)</label>
-                <div class="flex gap-2 items-center">
-                  <input id="cfgLogoUrl" type="text" value="${escapeHtml(cfg.logoDataUrl || '')}" class="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs" />
-                  <input type="file" accept="image/*" onchange="handleImageUploadToInput(this, 'cfgLogoUrl', 240)" class="text-xs w-44" />
-                </div>
-              </div>
-              <div>
-                <label class="block text-xs font-medium text-slate-600 mb-1">รูปผู้รับเงิน / ลายเซ็นบนใบเสร็จ (URL หรืออัปโหลดไฟล์)</label>
-                <div class="flex gap-2 items-center">
-                  <input id="cfgSigUrl" type="text" value="${escapeHtml(cfg.signatureImageUrl || '')}" class="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs" />
-                  <input type="file" accept="image/*" onchange="handleImageUploadToInput(this, 'cfgSigUrl', 260)" class="text-xs w-44" />
-                </div>
-              </div>
-            </div>
-
-            <div class="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-100">
-              <div><label class="block text-xs font-medium text-slate-600 mb-1">เปลี่ยน PIN พนักงานใหม่</label><input id="cfgNewStaffPin" type="password" placeholder="เว้นว่างหากไม่เปลี่ยน" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" /></div>
-              <div><label class="block text-xs font-medium text-slate-600 mb-1">เปลี่ยน PIN ผู้จัดการใหม่</label><input id="cfgNewManagerPin" type="password" placeholder="เว้นว่างหากไม่เปลี่ยน" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" /></div>
-            </div>
-
-            <button onclick="saveShopSettings()" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold">บันทึกการตั้งค่า</button>
-          </div>
-
-          <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3 h-fit">
-            <h2 class="font-bold text-base text-slate-900">ปิดกะ & จัดการคิว</h2>
-            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
-              <div class="font-semibold text-slate-700">สรุปยอดรอบปัจจุบัน (ยังไม่ปิดกะ)</div>
-              <div>จำนวนบิลที่รับเงินแล้ว: <b>${paidOrders.length} บิล</b></div>
-              <div>ยอด QR: <b>฿${formatMoney(estQr)}</b> • ยอดเงินสด: <b>฿${formatMoney(estCash)}</b> • รวม: <b class="text-emerald-700">฿${formatMoney(estQr + estCash)}</b></div>
-            </div>
-            <p class="text-xs text-slate-500">การบันทึกปิดกะหรือล้างคิวต้องใช้รหัส PIN ระดับผู้จัดการ (ค่าเริ่มต้นผู้จัดการ: 9999)</p>
-            <div class="flex gap-2">
-              <button onclick="closeShiftAction()" class="flex-1 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">บันทึกปิดกะวันนี้</button>
-              <button onclick="resetQueueAction()" class="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold">ล้างคิว & รีเซ็ตเลขคิว</button>
-            </div>
-            <div class="pt-3 border-t border-slate-100">
-              <h3 class="font-semibold text-xs text-slate-700 mb-2">ประวัติการปิดกะล่าสุด</h3>
-              <div class="space-y-1.5 text-xs">
-                ${(state.shiftReports || []).slice(0, 5).map(s => `
-                  <div class="p-2.5 rounded-xl bg-slate-50 flex justify-between">
-                    <span>${escapeHtml(s.closedAt)} (${Number(s.billCount)} บิล)</span>
-                    <span class="font-bold text-emerald-700">฿${formatMoney(s.grandTotal)}</span>
-                  </div>
-                `).join('') || '<div class="text-slate-400">ยังไม่มีประวัติปิดกะ</div>'}
-              </div>
-            </div>
-          </div>
-        </div>
-      `;
-    }
-
-    async function saveShopSettings() {
-      const nextUrl = (document.getElementById('cfgApiUrl')?.value || '').trim();
-      if (nextUrl) {
-        localStorage.setItem(API_URL_STORAGE_KEY, nextUrl);
-      }
-      const newStaffPin = (document.getElementById('cfgNewStaffPin')?.value || '').trim();
-      const newManagerPin = (document.getElementById('cfgNewManagerPin')?.value || '').trim();
-      const spicyOpts = (document.getElementById('cfgSpicyOptions')?.value || '')
-        .split(',').map(s => s.trim()).filter(Boolean);
-
-      const patch = {
-        webhookSecret: (document.getElementById('cfgWebhookSecret')?.value || '').trim(),
-        shopName: (document.getElementById('cfgShopName')?.value || '').trim(),
-        receiverName: (document.getElementById('cfgReceiverName')?.value || '').trim(),
-        shopTaxId: (document.getElementById('cfgTaxId')?.value || '').trim(),
-        shopPhone: (document.getElementById('cfgPhone')?.value || '').trim(),
-        shopAddress: (document.getElementById('cfgAddress')?.value || '').trim(),
-        promptpayId: (document.getElementById('cfgPromptpay')?.value || '').trim(),
-        bankName: (document.getElementById('cfgBankName')?.value || '').trim(),
-        bankAccountNo: (document.getElementById('cfgBankNo')?.value || '').trim(),
-        bannerImageUrl: (document.getElementById('cfgBannerUrl')?.value || '').trim(),
-        qrImageUrl: (document.getElementById('cfgQrUrl')?.value || '').trim(),
-        logoDataUrl: (document.getElementById('cfgLogoUrl')?.value || '').trim(),
-        signatureImageUrl: (document.getElementById('cfgSigUrl')?.value || '').trim(),
-        spicyEnabled: Boolean(document.getElementById('cfgSpicyEnabled')?.checked),
-        spicyOptions: spicyOpts.length ? spicyOpts : ['ไม่เผ็ด', 'เผ็ดน้อย', 'เผ็ดกลาง', 'เผ็ดมาก']
+    if (action === 'save-settings') {
+      const nextApi=(document.getElementById('cfgApi')?.value||'').trim();
+      if(nextApi) localStorage.setItem(STORAGE.api,nextApi);
+      const config={
+        shopName:document.getElementById('cfgShop')?.value||'',
+        receiverName:document.getElementById('cfgReceiver')?.value||'',
+        shopTaxId:document.getElementById('cfgTax')?.value||'',
+        shopPhone:document.getElementById('cfgPhone')?.value||'',
+        shopAddress:document.getElementById('cfgAddress')?.value||'',
+        promptpayId:document.getElementById('cfgPromptpay')?.value||'',
+        bankName:document.getElementById('cfgBank')?.value||'',
+        bankAccountNo:document.getElementById('cfgBankNo')?.value||'',
+        bannerImageUrl:document.getElementById('cfgBanner')?.value||'',
+        logoDataUrl:document.getElementById('cfgLogo')?.value||'',
+        qrImageUrl:document.getElementById('cfgQr')?.value||'',
+        signatureImageUrl:document.getElementById('cfgSignature')?.value||'',
+        spicyEnabled:Boolean(document.getElementById('cfgSpicyEnabled')?.checked),
+        spicyOptions:(document.getElementById('cfgSpicyOptions')?.value||'').split(',').map(x=>x.trim()).filter(Boolean)
       };
-      if (newStaffPin) patch.staffPin = newStaffPin;
-      if (newManagerPin) patch.managerPin = newManagerPin;
-
-      try {
-        await sendCommandToServer('saveConfig', { config: patch });
-        if (staffRole === 'manager') {
-          if (newManagerPin) {
-            sessionStorage.setItem(STAFF_PIN_SESSION_KEY, newManagerPin);
-          }
-        } else if (newStaffPin) {
-          sessionStorage.setItem(STAFF_PIN_SESSION_KEY, newStaffPin);
-        }
-        showToast('บันทึกการตั้งค่าเรียบร้อยแล้ว', 'success');
-        await fetchLatestFromServer(true);
-      } catch (e) {
-        showToast(e.message, 'error');
-      }
+      const secret=(document.getElementById('cfgWebhook')?.value||'').trim();
+      const staff=(document.getElementById('cfgStaffPin')?.value||'').trim();
+      const manager=(document.getElementById('cfgManagerPin')?.value||'').trim();
+      if(secret) config.webhookSecret=secret;
+      if(staff) config.staffPin=staff;
+      if(manager) config.managerPin=manager;
+      await staffCommand('saveConfig',{config});
+      if(staff && staffRole!=='manager') sessionStorage.setItem(STORAGE.pin,staff);
+      if(manager && staffRole==='manager') sessionStorage.setItem(STORAGE.pin,manager);
+      toast('บันทึกการตั้งค่าแล้ว','success'); return loadData(true);
     }
-
-    async function closeShiftAction() {
-      const managerPin = window.prompt('กรอกรหัส PIN ผู้จัดการเพื่อยืนยันปิดกะ:');
-      if (!managerPin) return;
-
-      try {
-        await sendCommandToServer('closeShift', {
-          pin: managerPin.trim()
-        });
-        showToast('คำนวณและบันทึกปิดกะจากชีตเรียบร้อยแล้ว', 'success');
-        await fetchLatestFromServer(true);
-      } catch (e) {
-        showToast(e.message, 'error');
-      }
+    if (action === 'close-shift') {
+      const pin=prompt('กรอกรหัส PIN ผู้จัดการเพื่อปิดกะ');
+      if(!pin) return;
+      await staffCommand('closeShift',{pin:pin.trim()}); toast('ปิดกะแล้ว','success'); return loadData(true);
     }
-
-    async function resetQueueAction() {
-      const managerPin = window.prompt('กรอกรหัส PIN ผู้จัดการเพื่อยืนยันล้างคิวทั้งหมด:');
-      if (!managerPin) return;
-      const resetSoldOut = window.confirm('ต้องการรีเซ็ตสถานะ "หมดวันนี้" ของทุกเมนูด้วยหรือไม่?');
-      try {
-        await sendCommandToServer('resetQueue', { pin: managerPin.trim(), resetSoldOut });
-        clearCustomerOrderSnapshot();
-        showToast('ล้างคิวเรียบร้อยแล้ว', 'success');
-        await fetchLatestFromServer(true);
-      } catch (e) {
-        showToast(e.message, 'error');
-      }
+    if (action === 'reset-queue') {
+      const pin=prompt('กรอกรหัส PIN ผู้จัดการเพื่อล้างคิว');
+      if(!pin) return;
+      const resetSoldOut=confirm('ต้องการรีเซ็ตสถานะหมดวันนี้ด้วยหรือไม่?');
+      await staffCommand('resetQueue',{pin:pin.trim(),resetSoldOut});
+      clearSnapshot(); toast('ล้างคิวแล้ว','success'); return loadData(true);
     }
-
-    function triggerPrintWithMode(thermal = false) {
-      const area = document.getElementById('receiptPrintArea');
-      if (!area) return;
-      if (thermal) {
-        area.classList.add('thermal-mode');
-      } else {
-        area.classList.remove('thermal-mode');
-      }
-      window.print();
+    if (action === 'print' || action === 'print-thermal') {
+      const area=document.getElementById('receiptPrintArea');
+      area.classList.toggle('thermal-mode',action==='print-thermal');
+      return window.print();
     }
+  } catch (error) {
+    toast(error.message || 'เกิดข้อผิดพลาด','error');
+  }
+});
 
-    function openKitchenTicketModal(orderId) {
-      const o = state.orders.find(x => x.id === orderId);
-      if (!o) return;
-      const rowsHtml = (o.items || []).map(it => `
-        <div class="py-2 border-b border-dashed border-slate-300">
-          <div class="font-bold text-base text-slate-900">${escapeHtml(it.name)} x${Number(it.qty || 1)}</div>
-          ${it.spicy ? `<div class="text-sm font-semibold text-rose-700">ความเผ็ด: ${escapeHtml(it.spicy)}</div>` : ''}
-          ${it.addons && it.addons.length ? `<div class="text-sm text-slate-800">+ ${escapeHtml(it.addons.join(', '))}</div>` : ''}
-          ${it.note ? `<div class="text-sm font-semibold text-amber-800">หมายเหตุ: ${escapeHtml(it.note)}</div>` : ''}
-        </div>
-      `).join('');
+document.addEventListener('input', event => {
+  if(event.target.id==='searchInput') {
+    searchQuery=event.target.value.trim();
+    const caret=event.target.selectionStart;
+    render();
+    const input=document.getElementById('searchInput');
+    if(input){input.focus();input.setSelectionRange(caret,caret);}
+  }
+});
+document.addEventListener('change', event => {
+  if(event.target.id==='checkoutType') {
+    customerOrderType=event.target.value;
+    const wrap=document.getElementById('checkoutTableWrap');
+    if(wrap) wrap.classList.toggle('hidden',customerOrderType!=='dine_in');
+  }
+  if(event.target.id==='posType') { posOrderType=event.target.value; render(); }
+  if(event.target.id==='posTable') posTableNo=event.target.value;
+  if(event.target.id==='posDiscount') posDiscount=Math.max(0,Number(event.target.value||0));
+});
 
-      const ticketHtml = `
-        <div class="space-y-3">
-          <div class="text-center border-b border-slate-300 pb-2">
-            <div class="text-xs font-semibold uppercase tracking-wider text-slate-500">ใบส่งครัว (KITCHEN TICKET)</div>
-            <div class="text-3xl font-bold text-slate-900 mt-1">คิว ${escapeHtml(o.queueNo)}</div>
-            <div class="text-xs text-slate-600">${escapeHtml(o.customerName)} ${o.tableNo ? '• โต๊ะ ' + escapeHtml(o.tableNo) : ''} • เวลา ${escapeHtml(o.createdAt || '')}</div>
-          </div>
-          <div>${rowsHtml}</div>
-        </div>
-      `;
+document.getElementById('modalRoot').addEventListener('click', event => {
+  if(event.target.id==='modalRoot') closeModal();
+});
 
-      document.getElementById('receiptPrintArea').innerHTML = ticketHtml;
-      openModal(`
-        <div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-xl">
-          ${ticketHtml}
-          <div class="flex gap-2 pt-2">
-            <button onclick="triggerPrintWithMode(false)" class="flex-1 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold">🖨️ พิมพ์ใบส่งครัว</button>
-            <button onclick="triggerPrintWithMode(true)" class="py-2.5 px-3 rounded-xl bg-amber-100 text-amber-900 text-xs font-semibold">สลิป 80mm</button>
-            <button onclick="closeModal()" class="px-3.5 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs">ปิด</button>
-          </div>
-        </div>
-      `);
-    }
-
-    async function openReceiptModal(orderId) {
-      let o = state.orders.find(x => x.id === orderId);
-      const snap = getCustomerOrderSnapshot(orderId);
-
-      if ((!o || !Array.isArray(o.items) || !o.items.length) && snap && snap.id === orderId) {
-        o = Object.assign({}, snap, o || {});
-      }
-
-      if ((!o || !Array.isArray(o.items) || !o.items.length) && getApiUrl() && orderId) {
-        try {
-          const res = await fetch(`${getApiUrl()}?action=getMyOrder&orderId=${encodeURIComponent(orderId)}&t=${Date.now()}`);
-          const json = await res.json();
-          if (json && json.ok && json.order) {
-            o = Object.assign({}, snap || {}, json.order);
-            saveCustomerOrderSnapshot(o);
-          }
-        } catch (e) {}
-      }
-
-      if (!o) return;
-      const cfg = state.config || {};
-      const itemsList = Array.isArray(o.items) ? o.items : [];
-      const rowsHtml = itemsList.length
-        ? itemsList.map(it => `
-            <tr class="border-b border-slate-100">
-              <td class="py-1.5 text-xs">
-                <div>${escapeHtml(it.name)} x${Number(it.qty || 1)}</div>
-                ${it.spicy ? `<div class="text-[11px] text-slate-500">เผ็ด: ${escapeHtml(it.spicy)}</div>` : ''}
-                ${it.addons && it.addons.length ? `<div class="text-[11px] text-emerald-700">+ ${escapeHtml(it.addons.join(', '))}</div>` : ''}
-                ${it.note ? `<div class="text-[11px] text-amber-700">หมายเหตุ: ${escapeHtml(it.note)}</div>` : ''}
-              </td>
-              <td class="py-1.5 text-xs text-right font-semibold align-top">฿${formatMoney(Number(it.price || 0) * Number(it.qty || 1))}</td>
-            </tr>
-          `).join('')
-        : `<tr><td colspan="2" class="py-2 text-xs text-slate-500">ยอดรวมบิลคิว ${escapeHtml(o.queueNo)}</td></tr>`;
-
-      const receiptHtml = `
-        <div class="space-y-3 text-slate-900">
-          <div class="text-center border-b border-slate-200 pb-3">
-            <div class="font-bold text-lg">${escapeHtml(cfg.shopName || 'ครัวป่าแอนฟิลด์')}</div>
-            ${cfg.shopAddress ? `<div class="text-xs text-slate-500">${escapeHtml(cfg.shopAddress)}</div>` : ''}
-            ${cfg.shopPhone ? `<div class="text-xs text-slate-500">${escapeHtml(cfg.shopPhone)}</div>` : ''}
-            ${cfg.shopTaxId ? `<div class="text-xs text-slate-500">เลขผู้เสียภาษี: ${escapeHtml(cfg.shopTaxId)}</div>` : ''}
-            <div class="text-xs font-semibold text-emerald-700 mt-1">ใบเสร็จรับเงิน • คิว ${escapeHtml(o.queueNo)}</div>
-          </div>
-          <div class="flex justify-between text-xs text-slate-600">
-            <span>ลูกค้า: ${escapeHtml(o.customerName || 'ลูกค้า')}</span>
-            <span>เวลา: ${escapeHtml(o.createdAt || '-')}</span>
-          </div>
-          <table class="w-full"><tbody>${rowsHtml}</tbody></table>
-          ${Number(o.discount || 0) > 0 ? `<div class="flex justify-between text-xs text-rose-600"><span>ส่วนลด</span><span>-฿${formatMoney(o.discount)}</span></div>` : ''}
-          <div class="flex justify-between font-bold text-base pt-2 border-t border-slate-200">
-            <span>ยอดชำระสุทธิ</span>
-            <span class="text-emerald-700">฿${formatMoney(o.total)}</span>
-          </div>
-          <div class="flex justify-between text-xs text-slate-500">
-            <span>สถานะการชำระ: ${o.payStatus === 'paid' ? 'ชำระเรียบร้อย' : 'รอชำระเงิน'}</span>
-            <span>${o.payMethod === 'qr' ? 'QR/โอน' : 'เงินสด'}</span>
-          </div>
-          ${cfg.signatureImageUrl || cfg.receiverName ? `
-            <div class="pt-3 text-center">
-              ${cfg.signatureImageUrl ? `<img src="${escapeHtml(cfg.signatureImageUrl)}" alt="ลายเซ็น" class="h-12 mx-auto object-contain" />` : ''}
-              <div class="text-xs text-slate-600 mt-1">${escapeHtml(cfg.receiverName || 'ผู้รับเงิน')}</div>
-            </div>
-          ` : ''}
-        </div>
-      `;
-
-      document.getElementById('receiptPrintArea').innerHTML = receiptHtml;
-      openModal(`
-        <div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-xl">
-          ${receiptHtml}
-          <div class="flex gap-2 pt-2">
-            <button onclick="triggerPrintWithMode(false)" class="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold">🖨️ พิมพ์ใบเสร็จ</button>
-            <button onclick="triggerPrintWithMode(true)" class="py-2.5 px-3 rounded-xl bg-slate-800 text-white text-xs font-semibold">สลิป 80mm</button>
-            <button onclick="closeModal()" class="px-3.5 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-sm">ปิด</button>
-          </div>
-        </div>
-      `);
-    }
-
-    function openModal(htmlStr) {
-      const m = document.getElementById('modalRoot');
-      m.innerHTML = htmlStr;
-      m.classList.remove('hidden');
-      m.classList.add('flex');
-    }
-
-    function closeModal() {
-      const m = document.getElementById('modalRoot');
-      m.classList.add('hidden');
-      m.classList.remove('flex');
-      m.innerHTML = '';
-    }
-
-    function startBackgroundTimers() {
-      clearInterval(pollingTimer);
-      clearInterval(countdownTimer);
-
-      pollingTimer = setInterval(() => {
-        fetchLatestFromServer(false);
-      }, 6000);
-
-      countdownTimer = setInterval(() => {
-        const el = document.getElementById('qrCountdownText');
-        if (!el || !activeQrPaymentModal) return;
-        const leftSec = Math.max(0, Math.floor((activeQrPaymentModal.expiresAt - Date.now()) / 1000));
-        const mm = String(Math.floor(leftSec / 60)).padStart(2, '0');
-        const ss = String(leftSec % 60).padStart(2, '0');
-        el.textContent = `เวลาตรวจสอบ ${mm}:${ss}`;
-        if (leftSec <= 0) {
-          activeQrPaymentModal = null;
-          closeModal();
-          showToast('หมดเวลาหน้าต่างตรวจสอบ QR แล้ว', 'warn');
-        }
-      }, 1000);
-    }
-
-    renderAll();
-    fetchLatestFromServer(true);
-    startBackgroundTimers();
-  </script>
+render();
+loadData(true);
+pollingTimer=setInterval(()=>loadData(false),6000);
+setInterval(()=>{
+  if(!activeQrPaymentModal) return;
+  const el=document.getElementById('qrCountdown');
+  if(!el) return;
+  const left=Math.max(0,Math.floor((activeQrPaymentModal.expires-Date.now())/1000));
+  el.textContent=`เวลาชำระ ${String(Math.floor(left/60)).padStart(2,'0')}:${String(left%60).padStart(2,'0')}`;
+  if(left===0) {
+    activeQrPaymentModal=null;
+    closeModal();
+    toast('หมดเวลาหน้าต่าง QR แล้ว','warn');
+  }
+},1000);
+</script>
 </body>
 </html>
