@@ -245,9 +245,10 @@ async function loadData(forceRender=false, loadingText='') {
       isLoadingData = false;
       if (forceRender && !isModalOpen()) render();
     }
-  } catch (_) {
+  } catch (error) {
     isLoadingData = false;
     if (forceRender && !isModalOpen()) render();
+    console.error('loadData error:', error);
     if (forceRender || loadingText) toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาตรวจ URL', 'error');
   } finally {
     if (loadingText) closeLoadingModal();
@@ -332,8 +333,6 @@ function toggleSound() {
   if (soundEnabled) beep();
 }
 
-/* ------------------------------- Navigation ------------------------------ */
-
 function renderHeader() {
   const header = document.getElementById('staffHeaderBar');
   if (!staffUnlocked) { header.classList.add('hidden'); return; }
@@ -381,8 +380,6 @@ function render() {
   else if (activeTab === 'settings' && staffUnlocked) root.innerHTML = `<div class="max-w-7xl mx-auto px-4 py-5">${settingsView()}</div>`;
   else root.innerHTML = customerView();
 }
-
-/* ------------------------------- Customer -------------------------------- */
 
 function sortedMenu() {
   const items = [...state.menu];
@@ -601,8 +598,6 @@ function checkoutModal() {
     </button>
   </div>`);
 }
-
-/* ------------------------------- QR/Receipt ------------------------------ */
 
 function crc16(str) {
   let crc = 0xFFFF;
@@ -837,8 +832,6 @@ async function openReceipt(orderId) {
   </div>`);
 }
 
-/* --------------------------------- Staff --------------------------------- */
-
 function staffView() {
   const orders = state.orders || [];
   const paid = orders.filter(o => o.payStatus === 'paid');
@@ -912,8 +905,6 @@ async function cancelOrder(id) {
   } catch (error) { toast(error.message, 'error'); }
 }
 
-/* ---------------------------------- POS ---------------------------------- */
-
 function posCartPanelHtml() {
   const subtotal = posCart.reduce((s,x) => s + Number(x.price || 0) * Number(x.qty || 1), 0);
   const net = Math.max(0, Math.round(subtotal - Number(posDiscount || 0)));
@@ -985,8 +976,6 @@ async function submitPos(payMethod) {
     if (result.order?.id) openReceipt(result.order.id);
   } catch (error) { toast(error.message, 'error'); }
 }
-
-/* ------------------------------ Menu & Stock ----------------------------- */
 
 function menuStockStatus(menu) {
   if (!menu.stockId) return null;
@@ -1087,8 +1076,6 @@ function parseCustomAddons(text) {
   }).filter(x=>x.label);
 }
 
-/* -------------------------------- Settings -------------------------------- */
-
 function settingsView() {
   const cfg = state.config || {};
   const paid = state.orders.filter(o=>o.payStatus==='paid' && !o.shiftId);
@@ -1147,8 +1134,6 @@ function settingsView() {
 function settingInput(id,label,value) {
   return `<div><label class="block text-xs">${esc(label)}</label><input id="${id}" value="${esc(value||'')}" class="w-full border rounded-xl p-2 text-sm"></div>`;
 }
-
-/* ----------------------------- Event handling ---------------------------- */
 
 document.addEventListener('click', async event => {
   const button = event.target.closest('[data-act]');
