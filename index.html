@@ -43,10 +43,6 @@
       </div>
     </div>
     <nav id="mainNavTabs" class="max-w-7xl mx-auto px-4 border-t flex gap-1 overflow-x-auto no-scrollbar"></nav>
-    <div class="max-w-7xl mx-auto px-4 py-1 flex justify-between items-center text-[10px] text-slate-400 border-t">
-      <span id="staffLastRefresh">อัปเดตล่าสุด: -</span>
-      <span>อัปเดตอัตโนมัติทุก 15 วินาที</span>
-    </div>
   </header>
 
   <main id="appRoot" class="flex-1 w-full no-print"></main>
@@ -81,7 +77,6 @@ let isSubmittingOrder = false;
 let inflightRequests = 0;
 let logoTapCount = 0;
 let logoTapTimer = null;
-let lastRefreshAt = null;
 let refreshTimer = null;
 
 let state = {
@@ -199,18 +194,12 @@ function clearSnapshot() {
   localStorage.removeItem(STORAGE.orderData);
 }
 function sessionPin() { return staffPin(); }
-function formatRefreshTime(date) {
-  if (!date) return '-';
-  try {
-    return date.toLocaleTimeString('th-TH', { hour:'2-digit', minute:'2-digit', second:'2-digit' });
-  } catch (_) { return '-'; }
-}
 
 async function postApi(payload, loadingText='') {
   const showPopup = Boolean(loadingText);
   if (showPopup) openLoadingModal(loadingText);
   try {
-    const response = await fetch(apiUrl(), {
+    const response = await fetch(apiUrl() + '?t=' + Date.now(), {
       method: 'POST',
       headers: { 'Content-Type':'text/plain;charset=utf-8' },
       body: JSON.stringify(payload)
@@ -235,7 +224,7 @@ async function loadData(forceRender=false, loadingText='') {
   try {
     let json;
     if (staffUnlocked && sessionPin()) {
-      const res = await fetch(apiUrl(), {
+      const res = await fetch(apiUrl() + '?t=' + Date.now(), {
         method: 'POST',
         headers: { 'Content-Type':'text/plain;charset=utf-8' },
         body: JSON.stringify({ action:'getStaffState', pin:sessionPin() })
@@ -248,7 +237,6 @@ async function loadData(forceRender=false, loadingText='') {
     }
     if (json?.ok && json.data) {
       applyData(json.data);
-      lastRefreshAt = new Date();
       isLoadingData = false;
       if (forceRender && !isModalOpen()) render();
     } else {
@@ -353,9 +341,6 @@ function renderHeader() {
     state.config.shopName || 'ร้านอาหาร';
   document.getElementById('staffRoleBadge').textContent =
     staffRole === 'manager' ? 'ผู้จัดการ • POS & ตั้งค่า' : 'พนักงาน • คิวครัว & POS';
-
-  const lastRefreshEl = document.getElementById('staffLastRefresh');
-  if (lastRefreshEl) lastRefreshEl.textContent = `อัปเดตล่าสุด: ${formatRefreshTime(lastRefreshAt)}`;
 
   const logo = document.getElementById('staffHeaderLogo');
   logo.innerHTML = state.config.logoDataUrl
@@ -470,11 +455,6 @@ function customerView() {
         }">${esc(cat)}</button>`).join('')}
       </div>
       ${searchQuery ? `<div class="px-4 py-2"><input id="searchInput" value="${esc(searchQuery)}" placeholder="ค้นหาเมนู" class="w-full border rounded-xl px-3 py-2 text-sm"></div>` : ''}
-
-      <div class="px-4 py-1.5 flex justify-between items-center text-[10px] text-slate-400 bg-slate-50">
-        <span id="customerLastRefresh">อัปเดตล่าสุด: ${formatRefreshTime(lastRefreshAt)}</span>
-        <span>อัปเดตอัตโนมัติทุก 15 วินาที</span>
-      </div>
 
       ${current && current.status !== 'picked_up' ? `
         <div class="mx-4 mt-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex justify-between items-center gap-2">
@@ -1006,19 +986,42 @@ async function submitPos(payMethod) {
 
 /* ------------------------------ Menu & Stock ----------------------------- */
 
+function menuStockStatus(menu) {
+  if (!menu.stockId) return null;
+  const inv = state.inventory.find(i => i.id === menu.stockId);
+  if (!inv) return { out: true, label: 'ไม่พบสต็อก' };
+  if (Number(inv.qty) < Number(menu.stockUseQty || 1)) {
+    return {
+      out: true,
+      label: `สต็อกไม่พอ (เหลือ ${Number(inv.qty)} ${esc(inv.unit || '')})`
+    };
+  }
+  return null;
+}
+
 function menuAdminView() {
   return `<div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
     <section class="lg:col-span-2 bg-white p-4 rounded-2xl border space-y-3">
       <div class="flex justify-between"><h2 class="font-bold">เมนู (${state.menu.length})</h2><button data-act="menu-form" class="px-3 py-1.5 bg-emerald-600 text-white rounded-xl text-xs">เพิ่มเมนู</button></div>
-      ${state.menu.map(m=>`<div class="py-2 border-b flex justify-between gap-2">
-        <div><b class="text-sm">${esc(m.name)}</b> <span class="text-emerald-700">฿${money(m.price)}</span>
-          <div class="text-xs text-slate-500">${esc(m.category||'')}</div></div>
+      ${state.menu.map(m=>{
+        const stock = menuStockStatus(m);
+        return `<div class="py-2 border-b flex justify-between gap-2">
+        <div>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <b class="text-sm">${esc(m.name)}</b>
+            <span class="text-emerald-700">฿${money(m.price)}</span>
+            ${m.soldOut ? `<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px]">หมด</span>` : ''}
+          </div>
+          <div class="text-xs text-slate-500">${esc(m.category||'')}</div>
+          ${stock && stock.out ? `<div class="text-[10px] text-amber-700">⚠ ${esc(stock.label)} — เติมสต็อกจึงจะเปิดขายได้</div>` : ''}
+        </div>
         <div class="flex gap-1 items-center">
-          <button data-act="soldout" data-id="${esc(m.id)}" data-value="${m.soldOut?'false':'true'}" class="px-2 py-1 rounded bg-amber-50 text-xs">${m.soldOut?'เปิดขาย':'หมดวันนี้'}</button>
+          <button data-act="soldout" data-id="${esc(m.id)}" data-value="${m.soldOut?'false':'true'}" class="px-2 py-1 rounded ${m.soldOut?'bg-emerald-50 text-emerald-700':'bg-amber-50 text-amber-700'} text-xs">${m.soldOut?'เปิดขาย':'หมดวันนี้'}</button>
           <button data-act="menu-form" data-id="${esc(m.id)}" class="px-2 py-1 rounded bg-slate-100 text-xs">แก้ไข</button>
           <button data-act="delete-menu" data-id="${esc(m.id)}" class="px-2 py-1 rounded bg-rose-50 text-rose-700 text-xs">ลบ</button>
         </div>
-      </div>`).join('')}
+      </div>`;
+      }).join('')}
       <div class="grid sm:grid-cols-2 gap-4 pt-3">
         <div class="space-y-2">
           <h3 class="font-semibold text-sm">หมวดหมู่</h3>
@@ -1071,7 +1074,7 @@ function menuForm(id='') {
     <input id="mfStockUse" type="number" step="0.1" value="${Number(menu.stockUseQty||1)}" class="w-full border rounded p-2 text-xs" placeholder="ใช้สต็อกต่อจาน">
     <label class="text-xs"><input id="mfBest" type="checkbox" ${menu.bestSeller?'checked':''}> เมนูแนะนำ</label>
     <button data-act="save-menu" data-id="${esc(menu.id||'')}" class="w-full p-2.5 rounded-xl bg-emerald-600 text-white text-sm">บันทึกเมนู</button>
-  </div>`);
+  </div>`;
 }
 function parseCustomAddons(text) {
   return String(text||'').split(',').map((part,index)=>{
@@ -1326,7 +1329,8 @@ document.addEventListener('click', async event => {
     }
     if (action === 'soldout') {
       await staffCommand('toggleSoldOut',{menuId:id,soldOut:button.dataset.value==='true'},'กำลังอัปเดตสถานะเมนู...');
-      return render();
+      await loadData(true, 'กำลังโหลดข้อมูลล่าสุด...');
+      return;
     }
     if (action === 'delete-menu') {
       if(!confirm('ยืนยันลบเมนูนี้?')) return;
@@ -1441,6 +1445,12 @@ document.getElementById('modalRoot').addEventListener('click', event => {
   if(event.target.id==='modalRoot' && !isSubmittingOrder) {
     render();
     closeModal();
+  }
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && !isModalOpen() && !isSubmittingOrder) {
+    loadData(false).then(() => render());
   }
 });
 
