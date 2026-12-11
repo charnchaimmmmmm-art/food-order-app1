@@ -201,7 +201,8 @@ async function postApi(payload, loadingText='') {
   try {
     const response = await fetch(apiUrl() + '?t=' + Date.now(), {
       method: 'POST',
-      headers: { 'Content-Type':'text/plain;charset=utf-8' },
+      headers: { 'Content-Type': 'text/plain' },
+      cache: 'no-store',
       body: JSON.stringify(payload)
     });
     const json = await response.json();
@@ -226,7 +227,8 @@ async function loadData(forceRender=false, loadingText='') {
     if (staffUnlocked && sessionPin()) {
       const res = await fetch(apiUrl() + '?t=' + Date.now(), {
         method: 'POST',
-        headers: { 'Content-Type':'text/plain;charset=utf-8' },
+        headers: { 'Content-Type': 'text/plain' },
+        cache: 'no-store',
         body: JSON.stringify({ action:'getStaffState', pin:sessionPin() })
       });
       json = await res.json();
@@ -1443,6 +1445,7 @@ document.addEventListener('change', event => {
 
 document.getElementById('modalRoot').addEventListener('click', event => {
   if(event.target.id==='modalRoot' && !isSubmittingOrder) {
+    activeQrPaymentModal = null;
     render();
     closeModal();
   }
