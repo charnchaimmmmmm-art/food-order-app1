@@ -54,7 +54,7 @@
 'use strict';
 
 const DEFAULT_APPS_SCRIPT_URL =
-  'https://script.google.com/macros/s/AKfycbxycC4M3ZIHLZXiVNPZuTyTbJzTaQ0yxybgfKNeTg3TE2Hckn1vyHvTg39dokPKnUmk0g/exec';
+  'https://script.google.com/macros/s/AKfycbycdD6EKge754yQ-OoE2aapBFxtGZUUowQ-AYAioiko745Ip3cD1VJ1BC4h3qQjpW2j/exec';
 
 const STORAGE = {
   api: 'thai_food_api_url_v4',
@@ -129,7 +129,7 @@ function toast(message, type='info') {
     info:'bg-slate-900', success:'bg-emerald-600',
     warn:'bg-amber-600', error:'bg-rose-600'
   };
-  el.className = `px-4 py-2.5 rounded-xl shadow-lg text-sm text-white ${colors[type] || colors.info}`;
+  el.className = `px-4 py-2.5 rounded-xl shadow-lg text-sm text-white {colors[type] || colors.info}`;
   el.textContent = message;
   box.appendChild(el);
   setTimeout(() => el.remove(), 3000);
@@ -156,9 +156,9 @@ function openLoadingModal(title='กำลังประมวลผล...', de
   const shop = esc(state.config.shopName || 'ครัวป่า ณ แอนฟิลด์');
   box.innerHTML = `<div class="bg-white rounded-2xl max-w-xs w-full p-6 text-center space-y-3 shadow-2xl border border-slate-100">
     <div class="w-10 h-10 mx-auto border-4 border-emerald-600 border-t-transparent rounded-full animate-spin"></div>
-    <div class="text-xs font-medium text-emerald-700">${shop}</div>
-    <div class="text-base font-bold text-slate-900">${esc(title)}</div>
-    <p class="text-xs text-slate-500">${esc(detail)}</p>
+    <div class="text-xs font-medium text-emerald-700">{shop}</div>
+    <div class="text-base font-bold text-slate-900">esc(title)</div><pclass="text−xstext−slate−500">{esc(title)}</div>
+    <p class="text-xs text-slate-500">esc(title)</div><pclass="text−xstext−slate−500">{esc(detail)}</p>
   </div>`;
   box.classList.remove('hidden');
   box.classList.add('flex');
@@ -234,7 +234,7 @@ async function loadData(forceRender=false, loadingText='') {
       json = await res.json();
       if (!json || !json.ok) throw new Error(json?.error || 'โหลดข้อมูลไม่สำเร็จ');
     } else {
-      const res = await fetch(`${apiUrl()}?t=${Date.now()}`, { cache:'no-store' });
+      const res = await fetch(`apiUrl()?t={apiUrl()}?t=apiUrl()?t={Date.now()}`, { cache:'no-store' });
       json = await res.json();
     }
     if (json?.ok && json.data) {
@@ -345,7 +345,7 @@ function renderHeader() {
 
   const logo = document.getElementById('staffHeaderLogo');
   logo.innerHTML = state.config.logoDataUrl
-    ? `<img src="${esc(state.config.logoDataUrl)}" class="w-full h-full object-cover" alt="โลโก้">`
+    ? `<img src="esc(state.config.logoDataUrl)"class="w−fullh−fullobject−cover"alt="โลโก้">‘:′🍽️′;document.getElementById(′soundToggleBtn′).textContent=soundEnabled?′🔔เสียง:เปิด′:′🔕เสียง:ปิด′;consttabs=[[′customer′,′หน้าร้านลูกค้า′],[′staff′,′คิวครัว′],[′pos′,′POS′],[′menuadmin′,′เมนู/สต็อก′],[′settings′,′ตั้งค่าร้าน′]];document.getElementById(′mainNavTabs′).innerHTML=tabs.map(([id,label])=>‘<buttondata−act="tab"data−id="{esc(state.config.logoDataUrl)}" class="w-full h-full object-cover" alt="โลโก้">`
     : '🍽️';
 
   document.getElementById('soundToggleBtn').textContent =
@@ -360,9 +360,9 @@ function renderHeader() {
   ];
 
   document.getElementById('mainNavTabs').innerHTML = tabs.map(([id,label]) =>
-    `<button data-act="tab" data-id="${id}" class="px-4 py-2.5 text-sm border-b-2 whitespace-nowrap ${
+    `<button data-act="tab" data-id="esc(state.config.logoDataUrl)"class="w−fullh−fullobject−cover"alt="โลโก้">‘:′🍽️′;document.getElementById(′soundToggleBtn′).textContent=soundEnabled?′🔔เสียง:เปิด′:′🔕เสียง:ปิด′;consttabs=[[′customer′,′หน้าร้านลูกค้า′],[′staff′,′คิวครัว′],[′pos′,′POS′],[′menua​dmin′,′เมนู/สต็อก′],[′settings′,′ตั้งค่าร้าน′]];document.getElementById(′mainNavTabs′).innerHTML=tabs.map(([id,label])=>‘<buttondata−act="tab"data−id="{id}" class="px-4 py-2.5 text-sm border-b-2 whitespace-nowrap activeTab===id?′border−emerald−600text−emerald−700′:′border−transparenttext−slate−500′">{
       activeTab === id ? 'border-emerald-600 text-emerald-700' : 'border-transparent text-slate-500'
-    }">${esc(label)}</button>`
+    }">activeTab===id?′border−emerald−600text−emerald−700′:′border−transparenttext−slate−500′">{esc(label)}</button>`
   ).join('');
 }
 function switchTab(tab) {
@@ -374,10 +374,10 @@ function switchTab(tab) {
 function render() {
   renderHeader();
   const root = document.getElementById('appRoot');
-  if (activeTab === 'staff' && staffUnlocked) root.innerHTML = `<div class="max-w-7xl mx-auto px-4 py-5">${staffView()}</div>`;
-  else if (activeTab === 'pos' && staffUnlocked) root.innerHTML = `<div class="max-w-7xl mx-auto px-4 py-5">${posView()}</div>`;
-  else if (activeTab === 'menu_admin' && staffUnlocked) root.innerHTML = `<div class="max-w-7xl mx-auto px-4 py-5">${menuAdminView()}</div>`;
-  else if (activeTab === 'settings' && staffUnlocked) root.innerHTML = `<div class="max-w-7xl mx-auto px-4 py-5">${settingsView()}</div>`;
+  if (activeTab === 'staff' && staffUnlocked) root.innerHTML = `<div class="max-w-7xl mx-auto px-4 py-5">{staffView()}</div>`;
+  else if (activeTab === 'pos' && staffUnlocked) root.innerHTML = `<div class="max-w-7xl mx-auto px-4 py-5">{posView()}</div>`;
+  else if (activeTab === 'menu_admin' && staffUnlocked) root.innerHTML = `<div class="max-w-7xl mx-auto px-4 py-5">{menuAdminView()}</div>`;
+  else if (activeTab === 'settings' && staffUnlocked) root.innerHTML = `<div class="max-w-7xl mx-auto px-4 py-5">{settingsView()}</div>`;
   else root.innerHTML = customerView();
 }
 
@@ -390,7 +390,7 @@ function sortedMenu() {
 }
 function visibleMenu() {
   return sortedMenu().filter(item => item.available !== false &&
-    (!searchQuery || `${item.name} ${item.desc || ''}`.toLowerCase().includes(searchQuery.toLowerCase())) &&
+    (!searchQuery || `item.name{item.name} item.name{item.desc || ''}`.toLowerCase().includes(searchQuery.toLowerCase())) &&
     (selectedCategory === 'ทั้งหมด' || item.category === selectedCategory));
 }
 function customerSkeletonView() {
@@ -401,7 +401,7 @@ function customerSkeletonView() {
         <span>กำลังโหลดรายการอาหารและสถานะคิว...</span>
       </div>
       <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-        ${Array.from({ length: 6 }).map(() => `
+        {Array.from({ length: 6 }).map(() => `
           <div class="rounded-2xl border overflow-hidden bg-slate-50 animate-pulse">
             <div class="aspect-[4/3] bg-slate-200"></div>
             <div class="p-3 space-y-2">
@@ -424,55 +424,55 @@ function customerView() {
   const current = state.orders.find(o => o.id === orderId) || snapshot;
 
   return `
-    <div class="max-w-3xl mx-auto bg-white min-h-screen shadow-sm ${qty ? 'pb-24' : 'pb-8'}">
+    <div class="max-w-3xl mx-auto bg-white min-h-screen shadow-sm {qty ? 'pb-24' : 'pb-8'}">
       <div class="relative">
-        <div class="h-44 bg-slate-900 bg-cover bg-center" style="${
+        <div class="h-44 bg-slate-900 bg-cover bg-center" style="{
           cfg.bannerImageUrl
-            ? `background-image:url('${esc(cfg.bannerImageUrl)}')`
+            ? `background-image:url('{esc(cfg.bannerImageUrl)}')`
             : 'background:linear-gradient(135deg,#1e293b,#064e3b)'
         }"></div>
         <button data-act="customer-info" class="absolute top-3 left-3 px-3 py-1.5 rounded-full bg-white text-xs font-semibold">
-          ${esc(customerName || 'สั่งกลับบ้าน')}
+          esc(customerName∣∣′สั่งกลับบ้าน′)</button><divclass="absolutetop−3right−3flexgap−1.5"><buttondata−act="refresh"class="px−2.5py−1.5rounded−fullbg−white/95text−xsfont−medium">🔄อัปเดต</button>{esc(customerName || 'สั่งกลับบ้าน')}
         </button>
         <div class="absolute top-3 right-3 flex gap-1.5">
           <button data-act="refresh" class="px-2.5 py-1.5 rounded-full bg-white/95 text-xs font-medium">🔄 อัปเดต</button>
-          ${orderId ? `<button data-act="receipt" data-id="${esc(orderId)}" class="w-8 h-8 rounded-full bg-white/95 text-xs">🧾</button>` : ''}
+          esc(customerName∣∣′สั่งกลับบ้าน′)</button><divclass="absolutetop−3right−3flexgap−1.5"><buttondata−act="refresh"class="px−2.5py−1.5rounded−fullbg−white/95text−xsfont−medium">🔄อัปเดต</button>{orderId ? `<button data-act="receipt" data-id="{esc(orderId)}" class="w-8 h-8 rounded-full bg-white/95 text-xs">🧾</button>` : ''}
         </div>
         <div class="-mt-11 relative text-center">
           <div data-act="secret-logo" class="mx-auto w-[88px] h-[88px] rounded-full bg-emerald-600 border-4 border-white overflow-hidden flex items-center justify-center text-3xl text-white select-none cursor-pointer">
-            ${cfg.logoDataUrl ? `<img src="${esc(cfg.logoDataUrl)}" alt="โลโก้" class="w-full h-full object-cover pointer-events-none">` : '🍽️'}
+            {cfg.logoDataUrl ? `<img src="{esc(cfg.logoDataUrl)}" alt="โลโก้" class="w-full h-full object-cover pointer-events-none">` : '🍽️'}
           </div>
-          <h1 class="mt-2 text-xl font-bold">${esc(cfg.shopName || 'ร้านอาหาร')}</h1>
-          <p class="text-xs text-slate-500">${esc(cfg.shopPhone || '')}</p>
+          <h1 class="mt-2 text-xl font-bold">{esc(cfg.shopName || 'ร้านอาหาร')}</h1>
+          <p class="text-xs text-slate-500">esc(cfg.shopPhone∣∣′′)</p></div></div><divclass="stickytop−0z−20bg−whiteborder−bpx−4py−2flexgap−2overflow−x−autono−scrollbar"><buttondata−act="search−toggle"class="px−3py−1.5rounded−fullbg−slate−100text−xs">🔍</button>{esc(cfg.shopPhone || '')}</p>
         </div>
       </div>
 
       <div class="sticky top-0 z-20 bg-white border-b px-4 py-2 flex gap-2 overflow-x-auto no-scrollbar">
         <button data-act="search-toggle" class="px-3 py-1.5 rounded-full bg-slate-100 text-xs">🔍</button>
-        ${categories.map(cat => `<button data-act="category" data-id="${esc(cat)}" class="px-3 py-1.5 rounded-full whitespace-nowrap text-xs ${
+        esc(cfg.shopPhone∣∣′′)</p></div></div><divclass="stickytop−0z−20bg−whiteborder−bpx−4py−2flexgap−2overflow−x−autono−scrollbar"><buttondata−act="search−toggle"class="px−3py−1.5rounded−fullbg−slate−100text−xs">🔍</button>{categories.map(cat => `<button data-act="category" data-id="esc(cat)"class="px−3py−1.5rounded−fullwhitespace−nowraptext−xs{esc(cat)}" class="px-3 py-1.5 rounded-full whitespace-nowrap text-xs esc(cat)"class="px−3py−1.5rounded−fullwhitespace−nowraptext−xs{
           selectedCategory === cat ? 'bg-slate-900 text-white' : 'bg-slate-100'
-        }">${esc(cat)}</button>`).join('')}
+        }">{esc(cat)}</button>`).join('')}
       </div>
-      ${searchQuery ? `<div class="px-4 py-2"><input id="searchInput" value="${esc(searchQuery)}" placeholder="ค้นหาเมนู" class="w-full border rounded-xl px-3 py-2 text-sm"></div>` : ''}
+      {searchQuery ? `<div class="px-4 py-2"><input id="searchInput" value="{esc(searchQuery)}" placeholder="ค้นหาเมนู" class="w-full border rounded-xl px-3 py-2 text-sm"></div>` : ''}
 
-      ${current && current.status !== 'picked_up' ? `
+      {current && current.status !== 'picked_up' ? `
         <div class="mx-4 mt-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex justify-between items-center gap-2">
           <div class="text-sm">
-            <b>คิว ${esc(current.queueNo || '')}</b>
-            <div class="text-xs text-emerald-800">${statusText(current.status)} • ฿${money(current.total)}</div>
+            <b>คิว esc(current.queueNo∣∣′′)</b><divclass="text−xstext−emerald−800">{esc(current.queueNo || '')}</b>
+            <div class="text-xs text-emerald-800">esc(current.queueNo∣∣′′)</b><divclass="text−xstext−emerald−800">{statusText(current.status)} • ฿money(current.total)</div></div><divclass="flexgap−1">{money(current.total)}</div>
           </div>
           <div class="flex gap-1">
-            ${current.payMethod === 'qr' && current.payStatus !== 'paid'
-              ? `<button data-act="qr" data-id="${esc(current.id)}" class="px-2 py-1 rounded bg-emerald-600 text-white text-xs">ดู QR</button>` : ''}
-            <button data-act="receipt" data-id="${esc(current.id)}" class="px-2 py-1 rounded bg-white border text-xs">ดูบิล</button>
+            money(current.total)</div></div><divclass="flexgap−1">{current.payMethod === 'qr' && current.payStatus !== 'paid'
+              ? `<button data-act="qr" data-id="{esc(current.id)}" class="px-2 py-1 rounded bg-emerald-600 text-white text-xs">ดู QR</button>` : ''}
+            <button data-act="receipt" data-id="{esc(current.id)}" class="px-2 py-1 rounded bg-white border text-xs">ดูบิล</button>
           </div>
         </div>` : ''}
 
       <div class="px-4 py-5 space-y-4">
-        ${isLoadingData && !state.menu.length
+        {isLoadingData && !state.menu.length
           ? customerSkeletonView()
           : (items.length
-            ? `<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">${items.map(menuCard).join('')}</div>`
+            ? `<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">{items.map(menuCard).join('')}</div>`
             : '<div class="p-8 text-center text-slate-500">ไม่พบเมนู</div>')}
       </div>
 
@@ -482,20 +482,20 @@ function customerView() {
             <h2 class="font-bold text-sm">📢 สถานะคิวหน้าร้าน</h2>
             <button data-act="refresh" class="text-xs text-emerald-700 underline">กดเพื่ออัปเดตคิว</button>
           </div>
-          ${isLoadingData && !state.orders.length
+          {isLoadingData && !state.orders.length
             ? '<div class="text-xs text-slate-500 flex items-center gap-2"><span class="inline-block w-3 h-3 border-2 border-slate-500 border-t-transparent rounded-full animate-spin"></span>กำลังโหลดคิว...</div>'
             : `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                ${(state.orders || []).filter(o => o.status !== 'picked_up').slice(0,8).map(o => `
+                {(state.orders || []).filter(o => o.status !== 'picked_up').slice(0,8).map(o => `
                   <div class="p-2 rounded-xl bg-white border text-xs">
-                    <b>${esc(o.queueNo)}</b><div>${statusText(o.status)}</div>
+                    <b>esc(o.queueNo)</b><div>{esc(o.queueNo)}</b><div>esc(o.queueNo)</b><div>{statusText(o.status)}</div>
                   </div>`).join('') || '<div class="text-xs text-slate-400">ยังไม่มีคิว</div>'}
               </div>`}
         </div>
       </section>
 
-      ${qty ? `<div class="fixed bottom-0 inset-x-0 z-30 bg-white border-t shadow-lg">
+      {qty ? `<div class="fixed bottom-0 inset-x-0 z-30 bg-white border-t shadow-lg">
         <div class="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between">
-          <div><div class="text-xs text-slate-500">${qty}/${MAX_QTY} รายการ</div><b>฿${money(total)}</b></div>
+          <div><div class="text-xs text-slate-500">{qty}/MAXQTYรายการ</div><b>฿{MAX_QTY} รายการ</div><b>฿MAXQ​TYรายการ</div><b>฿{money(total)}</b></div>
           <button data-act="checkout" class="px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold">ดูตะกร้า & สั่งอาหาร</button>
         </div>
       </div>` : ''}
@@ -503,21 +503,21 @@ function customerView() {
 }
 function menuCard(item) {
   const sold = Boolean(item.soldOut);
-  return `<article class="bg-white rounded-2xl border overflow-hidden ${sold ? 'opacity-60' : ''}">
-    <button data-act="customize" data-id="${esc(item.id)}" class="w-full">
+  return `<article class="bg-white rounded-2xl border overflow-hidden sold?′opacity−60′:′′"><buttondata−act="customize"data−id="{sold ? 'opacity-60' : ''}">
+    <button data-act="customize" data-id="sold?′opacity−60′:′′"><buttondata−act="customize"data−id="{esc(item.id)}" class="w-full">
       <div class="aspect-[4/3] bg-slate-100 flex items-center justify-center text-4xl relative overflow-hidden">
-        ${item.imageUrl ? `<img src="${esc(item.imageUrl)}" alt="${esc(item.name)}" loading="lazy" class="w-full h-full object-cover">` : esc(item.emoji || '🍽️')}
-        ${sold ? '<span class="absolute inset-0 bg-black/50 text-white flex items-center justify-center text-xs">หมดวันนี้</span>' : ''}
+        {item.imageUrl ? `<img src="{esc(item.imageUrl)}" alt="{esc(item.name)}" loading="lazy" class="w-full h-full object-cover">` : esc(item.emoji || '🍽️')}
+        {sold ? '<span class="absolute inset-0 bg-black/50 text-white flex items-center justify-center text-xs">หมดวันนี้</span>' : ''}
       </div>
       <div class="p-3 text-left">
-        <div class="font-semibold text-sm">${esc(item.name)}</div>
-        <div class="text-xs text-slate-500">${esc(item.desc || '')}</div>
+        <div class="font-semibold text-sm">esc(item.name)</div><divclass="text−xstext−slate−500">{esc(item.name)}</div>
+        <div class="text-xs text-slate-500">esc(item.name)</div><divclass="text−xstext−slate−500">{esc(item.desc || '')}</div>
       </div>
     </button>
     <div class="px-3 pb-3 flex justify-between items-center">
-      <b class="text-sm">฿${money(item.price)}</b>
-      <button data-act="customize" data-id="${esc(item.id)}" ${sold ? 'disabled' : ''}
-        class="px-3 py-1.5 rounded-full text-xs font-semibold ${sold ? 'bg-slate-200' : 'bg-emerald-600 text-white'}">${sold ? 'หมด' : '+ เพิ่ม'}</button>
+      <b class="text-sm">฿money(item.price)</b><buttondata−act="customize"data−id="{money(item.price)}</b>
+      <button data-act="customize" data-id="money(item.price)</b><buttondata−act="customize"data−id="{esc(item.id)}" sold?′disabled′:′′class="px−3py−1.5rounded−fulltext−xsfont−semibold{sold ? 'disabled' : ''}
+        class="px-3 py-1.5 rounded-full text-xs font-semibold sold?′disabled′:′′class="px−3py−1.5rounded−fulltext−xsfont−semibold{sold ? 'bg-slate-200' : 'bg-emerald-600 text-white'}">{sold ? 'หมด' : '+ เพิ่ม'}</button>
     </div>
   </article>`;
 }
@@ -534,7 +534,7 @@ function customerInfoModal() {
   openModal(`<div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-3">
     <div class="flex justify-between"><b>ข้อมูลผู้สั่ง (รับกลับบ้าน)</b><button data-act="close">✕</button></div>
     <label class="block text-xs">ชื่อผู้สั่ง</label>
-    <input id="customerNameInput" value="${esc(customerName)}" class="w-full border rounded-xl p-2 text-sm" placeholder="ชื่อผู้สั่ง">
+    <input id="customerNameInput" value="{esc(customerName)}" class="w-full border rounded-xl p-2 text-sm" placeholder="ชื่อผู้สั่ง">
     <button data-act="save-customer-info" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm">บันทึก</button>
   </div>`);
 }
@@ -545,16 +545,16 @@ function customizeModal(menuId) {
     ? item.customAddons : (state.addons || []);
   const spicy = item.useSpicy !== false && state.config.spicyEnabled !== false;
   openModal(`<div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto">
-    <div class="flex justify-between"><b>${esc(item.name)} • ฿${money(item.price)}</b><button data-act="close">✕</button></div>
-    ${spicy ? `<div><label class="text-xs font-semibold">ระดับความเผ็ด</label><div class="flex flex-wrap gap-2 mt-2">
-      ${(state.config.spicyOptions || ['ไม่เผ็ด','เผ็ดน้อย','เผ็ดกลาง','เผ็ดมาก']).map((s,i) =>
-        `<label class="border rounded-xl px-2 py-1.5 text-xs"><input type="radio" name="spicy" value="${esc(s)}" ${i === 1 ? 'checked' : ''}> ${esc(s)}</label>`
+    <div class="flex justify-between"><b>esc(item.name)•฿{esc(item.name)} • ฿esc(item.name)•฿{money(item.price)}</b><button data-act="close">✕</button></div>
+    {spicy ? `<div><label class="text-xs font-semibold">ระดับความเผ็ด</label><div class="flex flex-wrap gap-2 mt-2">
+      {(state.config.spicyOptions || ['ไม่เผ็ด','เผ็ดน้อย','เผ็ดกลาง','เผ็ดมาก']).map((s,i) =>
+        `<label class="border rounded-xl px-2 py-1.5 text-xs"><input type="radio" name="spicy" value="esc(s)"{esc(s)}" esc(s)"{i === 1 ? 'checked' : ''}> {esc(s)}</label>`
       ).join('')}
     </div></div>` : ''}
-    ${item.useAddons !== false && custom.length ? `<div><label class="text-xs font-semibold">เพิ่มเติม</label>
-      <div class="space-y-1 mt-2">${custom.map(a => `<label class="flex justify-between border rounded-xl p-2 text-xs">
-        <span><input type="checkbox" class="addon-option" value="${esc(a.label)}"> ${esc(a.label)}</span>
-        <b>+฿${money(a.price)}</b>
+    {item.useAddons !== false && custom.length ? `<div><label class="text-xs font-semibold">เพิ่มเติม</label>
+      <div class="space-y-1 mt-2">{custom.map(a => `<label class="flex justify-between border rounded-xl p-2 text-xs">
+        <span><input type="checkbox" class="addon-option" value="{esc(a.label)}"> esc(a.label)</span><b>+฿{esc(a.label)}</span>
+        <b>+฿esc(a.label)</span><b>+฿{money(a.price)}</b>
       </label>`).join('')}</div>
     </div>` : ''}
     <input id="itemNote" class="w-full border rounded-xl p-2 text-sm" placeholder="หมายเหตุ">
@@ -564,7 +564,7 @@ function customizeModal(menuId) {
         <span id="modalQty">1</span>
         <button data-act="modal-qty" data-delta="1" class="w-8 h-8 bg-slate-100 rounded">+</button>
       </div>
-      <button data-act="add-cart" data-id="${esc(item.id)}" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm">เพิ่มลงตะกร้า</button>
+      <button data-act="add-cart" data-id="{esc(item.id)}" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm">เพิ่มลงตะกร้า</button>
     </div>
   </div>`);
 }
@@ -572,29 +572,29 @@ function checkoutModal() {
   const total = cart.reduce((s,x) => s + Number(x.price || 0) * Number(x.qty || 1), 0);
   const count = cart.reduce((s,x) => s + Number(x.qty || 1), 0);
   openModal(`<div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto">
-    <div class="flex justify-between"><b>ตะกร้า (${count}/${MAX_QTY}) • รับกลับบ้าน</b><button data-act="close">✕</button></div>
-    <div class="space-y-2">${cart.map((item,i) => `<div class="p-3 rounded-xl bg-slate-50 border flex justify-between gap-2">
-      <div><b class="text-sm">${esc(item.name)} × ${item.qty}</b>
-        ${item.spicy ? `<div class="text-xs">เผ็ด: ${esc(item.spicy)}</div>` : ''}
-        ${item.addons?.length ? `<div class="text-xs text-emerald-700">+ ${esc(item.addons.join(', '))}</div>` : ''}
-        ${item.note ? `<div class="text-xs text-amber-700">หมายเหตุ: ${esc(item.note)}</div>` : ''}
+    <div class="flex justify-between"><b>ตะกร้า ({count}/MAXQTY)•รับกลับบ้าน</b><buttondata−act="close">✕</button></div><divclass="space−y−2">{MAX_QTY}) • รับกลับบ้าน</b><button data-act="close">✕</button></div>
+    <div class="space-y-2">MAXQ​TY)•รับกลับบ้าน</b><buttondata−act="close">✕</button></div><divclass="space−y−2">{cart.map((item,i) => `<div class="p-3 rounded-xl bg-slate-50 border flex justify-between gap-2">
+      <div><b class="text-sm">esc(item.name)×{esc(item.name)} × esc(item.name)×{item.qty}</b>
+        {item.spicy ? `<div class="text-xs">เผ็ด: {esc(item.spicy)}</div>` : ''}
+        {item.addons?.length ? `<div class="text-xs text-emerald-700">+ {esc(item.addons.join(', '))}</div>` : ''}
+        {item.note ? `<div class="text-xs text-amber-700">หมายเหตุ: {esc(item.note)}</div>` : ''}
         <div class="flex gap-2 mt-1">
-          <button data-act="cart-qty" data-index="${i}" data-delta="-1" class="px-2 bg-white border rounded">−</button>
-          <button data-act="cart-qty" data-index="${i}" data-delta="1" class="px-2 bg-white border rounded">+</button>
-          <button data-act="remove-cart" data-index="${i}" class="text-rose-600 text-xs">ลบ</button>
+          <button data-act="cart-qty" data-index="i"data−delta="−1"class="px−2bg−whiteborderrounded">−</button><buttondata−act="cart−qty"data−index="{i}" data-delta="-1" class="px-2 bg-white border rounded">−</button>
+          <button data-act="cart-qty" data-index="i"data−delta="−1"class="px−2bg−whiteborderrounded">−</button><buttondata−act="cart−qty"data−index="{i}" data-delta="1" class="px-2 bg-white border rounded">+</button>
+          <button data-act="remove-cart" data-index="i"class="text−rose−600text−xs">ลบ</button></div></div><b>฿{i}" class="text-rose-600 text-xs">ลบ</button>
         </div>
-      </div><b>฿${money(item.price * item.qty)}</b>
+      </div><b>฿i"class="text−rose−600text−xs">ลบ</button></div></div><b>฿{money(item.price * item.qty)}</b>
     </div>`).join('')}</div>
     <label class="block text-xs">ชื่อผู้สั่ง</label>
-    <input id="checkoutName" value="${esc(customerName)}" class="w-full border rounded-xl p-2 text-sm" placeholder="ชื่อผู้สั่ง">
+    <input id="checkoutName" value="esc(customerName)"class="w−fullborderrounded−xlp−2text−sm"placeholder="ชื่อผู้สั่ง"><labelclass="blocktext−xs">วิธีชำระเงิน</label><selectid="checkoutPay"class="w−fullborderrounded−xlp−2text−sm"><optionvalue="qr">พร้อมเพย์/QR</option><optionvalue="cash">เงินสดที่ร้าน</option></select><divclass="flexjustify−betweenfont−boldborder−tpt−3"><span>ยอดรวมสุทธิ</span><span>฿{esc(customerName)}" class="w-full border rounded-xl p-2 text-sm" placeholder="ชื่อผู้สั่ง">
     <label class="block text-xs">วิธีชำระเงิน</label>
     <select id="checkoutPay" class="w-full border rounded-xl p-2 text-sm">
       <option value="qr">พร้อมเพย์ / QR</option><option value="cash">เงินสดที่ร้าน</option>
     </select>
-    <div class="flex justify-between font-bold border-t pt-3"><span>ยอดรวมสุทธิ</span><span>฿${money(total)}</span></div>
-    <button id="submitOrderBtn" data-act="submit-customer-order" ${isSubmittingOrder ? 'disabled' : ''}
+    <div class="flex justify-between font-bold border-t pt-3"><span>ยอดรวมสุทธิ</span><span>฿esc(customerName)"class="w−fullborderrounded−xlp−2text−sm"placeholder="ชื่อผู้สั่ง"><labelclass="blocktext−xs">วิธีชำระเงิน</label><selectid="checkoutPay"class="w−fullborderrounded−xlp−2text−sm"><optionvalue="qr">พร้อมเพย์/QR</option><optionvalue="cash">เงินสดที่ร้าน</option></select><divclass="flexjustify−betweenfont−boldborder−tpt−3"><span>ยอดรวมสุทธิ</span><span>฿{money(total)}</span></div>
+    <button id="submitOrderBtn" data-act="submit-customer-order" isSubmittingOrder?′disabled′:′′class="w−fullpy−2.5rounded−xlbg−emerald−600disabled:bg−slate−400text−whitefont−semibold">{isSubmittingOrder ? 'disabled' : ''}
       class="w-full py-2.5 rounded-xl bg-emerald-600 disabled:bg-slate-400 text-white font-semibold">
-      ${isSubmittingOrder ? 'กำลังดำเนินการ...' : 'ยืนยันสั่งอาหาร'}
+      isSubmittingOrder?′disabled′:′′class="w−fullpy−2.5rounded−xlbg−emerald−600disabled:bg−slate−400text−whitefont−semibold">{isSubmittingOrder ? 'กำลังดำเนินการ...' : 'ยืนยันสั่งอาหาร'}
     </button>
   </div>`);
 }
@@ -690,7 +690,7 @@ function downloadQrImage(order) {
     const link = document.createElement('a');
     const queueLabel = String(order?.queueNo || 'order').replace(/[^a-zA-Z0-9ก-๙_-]/g, '');
     const amtLabel = Math.round(Number(order?.total || 0));
-    link.download = `qr-${queueLabel}-${amtLabel}baht.png`;
+    link.download = `qr-queueLabel−{queueLabel}-queueLabel−{amtLabel}baht.png`;
     link.href = dataUrl;
     document.body.appendChild(link);
     link.click();
@@ -715,27 +715,27 @@ function openQr(order) {
 
   openModal(`<div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-3 text-center">
     <div class="flex justify-between items-center">
-      <b>ชำระเงินคิว ${esc(order.queueNo)}</b>
+      <b>ชำระเงินคิว esc(order.queueNo)</b><buttondata−act="close−qr"class="px−2py−1text−slate−500">✕</button></div><divclass="text−2xlfont−boldtext−emerald−700">฿{esc(order.queueNo)}</b>
       <button data-act="close-qr" class="px-2 py-1 text-slate-500">✕</button>
     </div>
-    <div class="text-2xl font-bold text-emerald-700">฿${money(amount)}</div>
+    <div class="text-2xl font-bold text-emerald-700">฿esc(order.queueNo)</b><buttondata−act="close−qr"class="px−2py−1text−slate−500">✕</button></div><divclass="text−2xlfont−boldtext−emerald−700">฿{money(amount)}</div>
     <div id="qrCountdown" class="text-xs font-medium text-amber-700">เวลาชำระ 05:00</div>
     <div class="w-48 h-48 mx-auto border rounded-xl flex items-center justify-center overflow-hidden bg-white">
-      ${hasQrSource
+      hasQrSource?‘<canvasid="qrCanvasEl"width="192"height="192"class="w−48h−48"></canvas>‘:′<divclass="p−3text−xstext−slate−500">ยังไม่ได้ตั้งค่าพร้อมเพย์หรือQRสำรอง<br>กรุณาโอนตามเลขบัญชีหรือแจ้งพนักงาน</div>′</div><pclass="text−[11px]text−slate−500">สแกนแล้วแอปจะขึ้นยอดเงินให้อัตโนมัติทางร้านเริ่มปรุงหลังยืนยันยอดครับ</p>{hasQrSource
         ? `<canvas id="qrCanvasEl" width="192" height="192" class="w-48 h-48"></canvas>`
         : '<div class="p-3 text-xs text-slate-500">ยังไม่ได้ตั้งค่าพร้อมเพย์หรือ QR สำรอง<br>กรุณาโอนตามเลขบัญชีหรือแจ้งพนักงาน</div>'}
     </div>
     <p class="text-[11px] text-slate-500">สแกนแล้วแอปจะขึ้นยอดเงินให้อัตโนมัติ ทางร้านเริ่มปรุงหลังยืนยันยอดครับ</p>
-    ${promptpay ? `<div class="text-xs text-slate-600">พร้อมเพย์: ${esc(promptpay)}</div>` : ''}
-    ${state.config.bankAccountNo ? `<div class="text-xs text-slate-600">${esc(state.config.bankName || '')}: ${esc(state.config.bankAccountNo)}</div>` : ''}
+    hasQrSource?‘<canvasid="qrCanvasEl"width="192"height="192"class="w−48h−48"></canvas>‘:′<divclass="p−3text−xstext−slate−500">ยังไม่ได้ตั้งค่าพร้อมเพย์หรือQRสำรอง<br>กรุณาโอนตามเลขบัญชีหรือแจ้งพนักงาน</div>′</div><pclass="text−[11px]text−slate−500">สแกนแล้วแอปจะขึ้นยอดเงินให้อัตโนมัติทางร้านเริ่มปรุงหลังยืนยันยอดครับ</p>{promptpay ? `<div class="text-xs text-slate-600">พร้อมเพย์: {esc(promptpay)}</div>` : ''}
+    {state.config.bankAccountNo ? `<div class="text-xs text-slate-600">esc(state.config.bankName∣∣′′):{esc(state.config.bankName || '')}: esc(state.config.bankName∣∣′′):{esc(state.config.bankAccountNo)}</div>` : ''}
     <div class="flex gap-2 justify-center flex-wrap">
-      ${hasQrSource ? `<button data-act="download-qr" class="px-3 py-1.5 bg-sky-600 text-white rounded-lg text-xs font-medium">ดาวน์โหลด QR</button>` : ''}
-      ${promptpay ? `<button data-act="copy" data-value="${esc(promptpay)}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกพร้อมเพย์</button>` : ''}
-      ${state.config.bankAccountNo ? `<button data-act="copy" data-value="${esc(state.config.bankAccountNo)}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกเลขบัญชี</button>` : ''}
-      <button data-act="copy" data-value="${amount}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกยอด</button>
-      ${hasQrSource ? `<button data-act="reload-qr" class="px-3 py-1 bg-amber-50 border border-amber-200 text-amber-800 rounded text-xs">วาด QR ใหม่</button>` : ''}
+      hasQrSource?‘<buttondata−act="download−qr"class="px−3py−1.5bg−sky−600text−whiterounded−lgtext−xsfont−medium">ดาวน์โหลดQR</button>‘:′′{hasQrSource ? `<button data-act="download-qr" class="px-3 py-1.5 bg-sky-600 text-white rounded-lg text-xs font-medium">ดาวน์โหลด QR</button>` : ''}
+      hasQrSource?‘<buttondata−act="download−qr"class="px−3py−1.5bg−sky−600text−whiterounded−lgtext−xsfont−medium">ดาวน์โหลดQR</button>‘:′′{promptpay ? `<button data-act="copy" data-value="{esc(promptpay)}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกพร้อมเพย์</button>` : ''}
+      {state.config.bankAccountNo ? `<button data-act="copy" data-value="{esc(state.config.bankAccountNo)}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกเลขบัญชี</button>` : ''}
+      <button data-act="copy" data-value="{amount}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกยอด</button>
+      hasQrSource?‘<buttondata−act="reload−qr"class="px−3py−1bg−amber−50borderborder−amber−200text−amber−800roundedtext−xs">วาดQRใหม่</button>‘:′′</div><buttondata−act="check−payment"data−id="{hasQrSource ? `<button data-act="reload-qr" class="px-3 py-1 bg-amber-50 border border-amber-200 text-amber-800 rounded text-xs">วาด QR ใหม่</button>` : ''}
     </div>
-    <button data-act="check-payment" data-id="${esc(order.id)}" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold">ตรวจสอบการชำระเงิน</button>
+    <button data-act="check-payment" data-id="hasQrSource?‘<buttondata−act="reload−qr"class="px−3py−1bg−amber−50borderborder−amber−200text−amber−800roundedtext−xs">วาดQRใหม่</button>‘:′′</div><buttondata−act="check−payment"data−id="{esc(order.id)}" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold">ตรวจสอบการชำระเงิน</button>
     <button data-act="close-qr" class="w-full py-2 rounded-xl bg-slate-100 text-sm">ปิด</button>
   </div>`);
 
@@ -804,26 +804,26 @@ async function openReceipt(orderId) {
   const items = Array.isArray(order.items) ? order.items : [];
   const receipt = `<div class="space-y-3 text-slate-900">
     <div class="text-center border-b pb-3">
-      <b class="text-lg">${esc(state.config.shopName || 'ร้านอาหาร')}</b>
-      ${state.config.shopAddress ? `<div class="text-xs">${esc(state.config.shopAddress)}</div>` : ''}
-      ${state.config.shopPhone ? `<div class="text-xs">${esc(state.config.shopPhone)}</div>` : ''}
-      <div class="text-xs font-semibold text-emerald-700">ใบเสร็จ • คิว ${esc(order.queueNo)}</div>
+      <b class="text-lg">esc(state.config.shopName∣∣′ร้านอาหาร′)</b>{esc(state.config.shopName || 'ร้านอาหาร')}</b>
+      esc(state.config.shopName∣∣′ร้านอาหาร′)</b>{state.config.shopAddress ? `<div class="text-xs">{esc(state.config.shopAddress)}</div>` : ''}
+      {state.config.shopPhone ? `<div class="text-xs">{esc(state.config.shopPhone)}</div>` : ''}
+      <div class="text-xs font-semibold text-emerald-700">ใบเสร็จ • คิว {esc(order.queueNo)}</div>
     </div>
-    <div class="flex justify-between text-xs"><span>${esc(order.customerName || 'ลูกค้า')}</span><span>${esc(order.createdAt || '')}</span></div>
-    <table class="w-full"><tbody>${items.map(item => `<tr class="border-b">
-      <td class="py-1 text-xs">${esc(item.name)} × ${Number(item.qty || 1)}
-        ${item.addons?.length ? `<div class="text-[11px]">+ ${esc(item.addons.join(', '))}</div>` : ''}
-        ${item.note ? `<div class="text-[11px]">หมายเหตุ: ${esc(item.note)}</div>` : ''}
-      </td><td class="text-right text-xs">฿${money(Number(item.price || 0) * Number(item.qty || 1))}</td>
+    <div class="flex justify-between text-xs"><span>esc(order.customerName∣∣′ลูกค้า′)</span><span>{esc(order.customerName || 'ลูกค้า')}</span><span>esc(order.customerName∣∣′ลูกค้า′)</span><span>{esc(order.createdAt || '')}</span></div>
+    <table class="w-full"><tbody>{items.map(item => `<tr class="border-b">
+      <td class="py-1 text-xs">{esc(item.name)} × Number(item.qty∣∣1){Number(item.qty || 1)}
+        Number(item.qty∣∣1){item.addons?.length ? `<div class="text-[11px]">+ {esc(item.addons.join(', '))}</div>` : ''}
+        {item.note ? `<div class="text-[11px]">หมายเหตุ: {esc(item.note)}</div>` : ''}
+      </td><td class="text-right text-xs">฿{money(Number(item.price || 0) * Number(item.qty || 1))}</td>
     </tr>`).join('')}</tbody></table>
-    ${Number(order.discount || 0) ? `<div class="flex justify-between text-xs"><span>ส่วนลด</span><span>-฿${money(order.discount)}</span></div>` : ''}
-    <div class="flex justify-between font-bold border-t pt-2"><span>ยอดสุทธิ</span><span>฿${money(order.total)}</span></div>
-    <div class="flex justify-between text-xs"><span>${order.payStatus === 'paid' ? 'ชำระแล้ว' : 'รอชำระ'}</span><span>${order.payMethod === 'qr' ? 'QR/โอน' : 'เงินสด'}</span></div>
+    {Number(order.discount || 0) ? `<div class="flex justify-between text-xs"><span>ส่วนลด</span><span>-฿{money(order.discount)}</span></div>` : ''}
+    <div class="flex justify-between font-bold border-t pt-2"><span>ยอดสุทธิ</span><span>฿money(order.total)</span></div><divclass="flexjustify−betweentext−xs"><span>{money(order.total)}</span></div>
+    <div class="flex justify-between text-xs"><span>money(order.total)</span></div><divclass="flexjustify−betweentext−xs"><span>{order.payStatus === 'paid' ? 'ชำระแล้ว' : 'รอชำระ'}</span><span>order.payMethod===′qr′?′QR/โอน′:′เงินสด′</span></div></div>‘;document.getElementById(′receiptPrintArea′).innerHTML=receipt;openModal(‘<divclass="bg−whiterounded−2xlmax−w−smw−fullp−5space−y−4">{order.payMethod === 'qr' ? 'QR/โอน' : 'เงินสด'}</span></div>
   </div>`;
 
   document.getElementById('receiptPrintArea').innerHTML = receipt;
   openModal(`<div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4">
-    ${receipt}
+    order.payMethod===′qr′?′QR/โอน′:′เงินสด′</span></div></div>‘;document.getElementById(′receiptPrintArea′).innerHTML=receipt;openModal(‘<divclass="bg−whiterounded−2xlmax−w−smw−fullp−5space−y−4">{receipt}
     <div class="flex gap-2">
       <button data-act="print" class="flex-1 py-2 rounded-xl bg-emerald-600 text-white text-sm">พิมพ์ใบเสร็จ</button>
       <button data-act="print-thermal" class="py-2 px-3 rounded-xl bg-slate-800 text-white text-xs">80mm</button>
@@ -850,32 +850,32 @@ function staffView() {
 
   return `<div class="space-y-5">
     <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-      ${[['รับเงินแล้ว',`฿${money(total)}`],['รอชำระ',`${pending} คิว`],['กำลังปรุง',`${cooking} คิว`],['พร้อมรับ',`${ready} คิว`]]
-        .map(([label,value]) => `<div class="bg-white p-4 rounded-2xl border"><div class="text-xs text-slate-500">${label}</div><b class="text-xl">${value}</b></div>`).join('')}
+      {[['รับเงินแล้ว',`฿{money(total)}`],['รอชำระ',`pendingคิว‘],[′กำลังปรุง′,‘{pending} คิว`],['กำลังปรุง',`pendingคิว‘],[′กำลังปรุง′,‘{cooking} คิว`],['พร้อมรับ',`readyคิว‘]].map(([label,value])=>‘<divclass="bg−whitep−4rounded−2xlborder"><divclass="text−xstext−slate−500">{ready} คิว`]]
+        .map(([label,value]) => `<div class="bg-white p-4 rounded-2xl border"><div class="text-xs text-slate-500">readyคิว‘]].map(([label,value])=>‘<divclass="bg−whitep−4rounded−2xlborder"><divclass="text−xstext−slate−500">{label}</div><b class="text-xl">{value}</b></div>`).join('')}
     </div>
     <div class="flex gap-2 overflow-x-auto">
-      ${[['all','ทั้งหมด'],['active','ค้างอยู่'],['pending','รอชำระ'],['cooking','กำลังปรุง'],['ready','พร้อมรับ']]
-        .map(([id,label]) => `<button data-act="staff-filter" data-id="${id}" class="px-3 py-1.5 rounded-full text-xs ${staffOrderFilter===id?'bg-slate-900 text-white':'bg-white border'}">${label}</button>`).join('')}
+      {[['all','ทั้งหมด'],['active','ค้างอยู่'],['pending','รอชำระ'],['cooking','กำลังปรุง'],['ready','พร้อมรับ']]
+        .map(([id,label]) => `<button data-act="staff-filter" data-id="id"class="px−3py−1.5rounded−fulltext−xs{id}" class="px-3 py-1.5 rounded-full text-xs id"class="px−3py−1.5rounded−fulltext−xs{staffOrderFilter===id?'bg-slate-900 text-white':'bg-white border'}">{label}</button>`).join('')}
     </div>
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-      ${filtered.map(order => `<article class="bg-white p-4 rounded-2xl border shadow-sm space-y-3">
+      {filtered.map(order => `<article class="bg-white p-4 rounded-2xl border shadow-sm space-y-3">
         <div class="flex justify-between border-b pb-2">
-          <div><b class="text-lg">${esc(order.queueNo)}</b> <span class="text-xs">${esc(order.customerName || '')}</span></div>
-          <span class="text-xs">${order.payStatus === 'paid' ? 'ชำระแล้ว' : 'ยังไม่ชำระ'}</span>
+          <div><b class="text-lg">esc(order.queueNo)</b><spanclass="text−xs">{esc(order.queueNo)}</b> <span class="text-xs">esc(order.queueNo)</b><spanclass="text−xs">{esc(order.customerName || '')}</span></div>
+          <span class="text-xs">order.payStatus===′paid′?′ชำระแล้ว′:′ยังไม่ชำระ′</span></div><divclass="space−y−1">{order.payStatus === 'paid' ? 'ชำระแล้ว' : 'ยังไม่ชำระ'}</span>
         </div>
-        <div class="space-y-1">${(order.items || []).map(item => `<div class="text-xs">
-          ${esc(item.name)} × ${Number(item.qty || 1)}
-          ${item.spicy ? ` • ${esc(item.spicy)}` : ''}
-          ${item.addons?.length ? ` • +${esc(item.addons.join(', '))}` : ''}
-          ${item.note ? `<div class="text-amber-700">หมายเหตุ: ${esc(item.note)}</div>` : ''}
+        <div class="space-y-1">order.payStatus===′paid′?′ชำระแล้ว′:′ยังไม่ชำระ′</span></div><divclass="space−y−1">{(order.items || []).map(item => `<div class="text-xs">
+          esc(item.name)×{esc(item.name)} × esc(item.name)×{Number(item.qty || 1)}
+          {item.spicy ? ` • {esc(item.spicy)}` : ''}
+          {item.addons?.length ? ` • +{esc(item.addons.join(', '))}` : ''}
+          {item.note ? `<div class="text-amber-700">หมายเหตุ: {esc(item.note)}</div>` : ''}
         </div>`).join('')}</div>
-        <div class="flex justify-between text-xs border-t pt-2"><span>${statusText(order.status)}</span><b>฿${money(order.total)}</b></div>
+        <div class="flex justify-between text-xs border-t pt-2"><span>statusText(order.status)</span><b>฿{statusText(order.status)}</span><b>฿statusText(order.status)</span><b>฿{money(order.total)}</b></div>
         <div class="flex flex-wrap gap-1.5">
-          ${order.payStatus !== 'paid' ? `<button data-act="confirm-payment" data-id="${esc(order.id)}" class="px-2 py-1 rounded bg-emerald-600 text-white text-xs">รับเงิน & ปรุง</button>` : ''}
-          ${order.status === 'cooking' ? `<button data-act="status" data-id="${esc(order.id)}" data-status="ready" class="px-2 py-1 rounded bg-sky-600 text-white text-xs">พร้อมเสิร์ฟ</button>` : ''}
-          ${order.status === 'ready' ? `<button data-act="status" data-id="${esc(order.id)}" data-status="picked_up" class="px-2 py-1 rounded bg-slate-800 text-white text-xs">รับแล้ว</button>` : ''}
-          <button data-act="receipt" data-id="${esc(order.id)}" class="px-2 py-1 rounded bg-slate-100 text-xs">ใบเสร็จ</button>
-          <button data-act="cancel-order" data-id="${esc(order.id)}" class="px-2 py-1 rounded bg-rose-50 text-rose-700 text-xs">ยกเลิก</button>
+          {order.payStatus !== 'paid' ? `<button data-act="confirm-payment" data-id="{esc(order.id)}" class="px-2 py-1 rounded bg-emerald-600 text-white text-xs">รับเงิน & ปรุง</button>` : ''}
+          {order.status === 'cooking' ? `<button data-act="status" data-id="{esc(order.id)}" data-status="ready" class="px-2 py-1 rounded bg-sky-600 text-white text-xs">พร้อมเสิร์ฟ</button>` : ''}
+          {order.status === 'ready' ? `<button data-act="status" data-id="{esc(order.id)}" data-status="picked_up" class="px-2 py-1 rounded bg-slate-800 text-white text-xs">รับแล้ว</button>` : ''}
+          <button data-act="receipt" data-id="esc(order.id)"class="px−2py−1roundedbg−slate−100text−xs">ใบเสร็จ</button><buttondata−act="cancel−order"data−id="{esc(order.id)}" class="px-2 py-1 rounded bg-slate-100 text-xs">ใบเสร็จ</button>
+          <button data-act="cancel-order" data-id="esc(order.id)"class="px−2py−1roundedbg−slate−100text−xs">ใบเสร็จ</button><buttondata−act="cancel−order"data−id="{esc(order.id)}" class="px-2 py-1 rounded bg-rose-50 text-rose-700 text-xs">ยกเลิก</button>
         </div>
       </article>`).join('') || '<div class="bg-white p-8 rounded-xl text-center text-slate-500">ไม่พบออเดอร์</div>'}
     </div>
@@ -912,23 +912,23 @@ function posCartPanelHtml() {
 
   return `
     <h2 class="font-bold">บิล POS (รับกลับบ้าน)</h2>
-    <input id="posName" value="${esc(currentName)}" class="w-full border rounded p-2 text-xs" placeholder="ชื่อลูกค้า (ถ้ามี)">
-    <div class="space-y-2 max-h-64 overflow-y-auto">${posCart.map((item,i)=>`<div class="flex justify-between text-xs border-b py-2 gap-2">
-      <span>${esc(item.name)} × ${item.qty}</span>
+    <input id="posName" value="esc(currentName)"class="w−fullborderroundedp−2text−xs"placeholder="ชื่อลูกค้า(ถ้ามี)"><divclass="space−y−2max−h−64overflow−y−auto">{esc(currentName)}" class="w-full border rounded p-2 text-xs" placeholder="ชื่อลูกค้า (ถ้ามี)">
+    <div class="space-y-2 max-h-64 overflow-y-auto">esc(currentName)"class="w−fullborderroundedp−2text−xs"placeholder="ชื่อลูกค้า(ถ้ามี)"><divclass="space−y−2max−h−64overflow−y−auto">{posCart.map((item,i)=>`<div class="flex justify-between text-xs border-b py-2 gap-2">
+      <span>esc(item.name)×{esc(item.name)} × esc(item.name)×{item.qty}</span>
       <div class="flex gap-1 items-center">
-        <button data-act="pos-qty" data-index="${i}" data-delta="-1" class="px-1.5 py-0.5 bg-slate-100 rounded">−</button>
-        <button data-act="pos-qty" data-index="${i}" data-delta="1" class="px-1.5 py-0.5 bg-slate-100 rounded">+</button>
-        <b>฿${money(item.price*item.qty)}</b>
-        <button data-act="pos-remove" data-index="${i}" class="text-rose-600 px-1">✕</button>
+        <button data-act="pos-qty" data-index="i"data−delta="−1"class="px−1.5py−0.5bg−slate−100rounded">−</button><buttondata−act="pos−qty"data−index="{i}" data-delta="-1" class="px-1.5 py-0.5 bg-slate-100 rounded">−</button>
+        <button data-act="pos-qty" data-index="i"data−delta="−1"class="px−1.5py−0.5bg−slate−100rounded">−</button><buttondata−act="pos−qty"data−index="{i}" data-delta="1" class="px-1.5 py-0.5 bg-slate-100 rounded">+</button>
+        <b>฿money(item.price∗item.qty)</b><buttondata−act="pos−remove"data−index="{money(item.price*item.qty)}</b>
+        <button data-act="pos-remove" data-index="money(item.price∗item.qty)</b><buttondata−act="pos−remove"data−index="{i}" class="text-rose-600 px-1">✕</button>
       </div>
     </div>`).join('') || '<div class="text-xs text-slate-400 text-center py-4">ยังไม่มีรายการ</div>'}</div>
     <label class="flex justify-between text-xs items-center">ส่วนลด (บาท)
-      <input id="posDiscount" type="number" min="0" step="1" value="${Math.round(Number(posDiscount||0))}" class="w-24 border rounded p-1 text-right">
+      <input id="posDiscount" type="number" min="0" step="1" value="Math.round(Number(posDiscount∣∣0))"class="w−24borderroundedp−1text−right"></label><divclass="flexjustify−betweenborder−tpt−2font−bold"><span>ยอดสุทธิ</span><span>฿{Math.round(Number(posDiscount||0))}" class="w-24 border rounded p-1 text-right">
     </label>
-    <div class="flex justify-between border-t pt-2 font-bold"><span>ยอดสุทธิ</span><span>฿${money(net)}</span></div>
+    <div class="flex justify-between border-t pt-2 font-bold"><span>ยอดสุทธิ</span><span>฿Math.round(Number(posDiscount∣∣0))"class="w−24borderroundedp−1text−right"></label><divclass="flexjustify−betweenborder−tpt−2font−bold"><span>ยอดสุทธิ</span><span>฿{money(net)}</span></div>
     <div class="grid grid-cols-2 gap-2">
-      <button data-act="submit-pos" data-pay="cash" ${!posCart.length?'disabled':''} class="p-2 rounded bg-emerald-600 text-white text-xs disabled:bg-slate-300">รับเงินสด</button>
-      <button data-act="submit-pos" data-pay="qr" ${!posCart.length?'disabled':''} class="p-2 rounded bg-sky-600 text-white text-xs disabled:bg-slate-300">โอน/QR</button>
+      <button data-act="submit-pos" data-pay="cash" !posCart.length?′disabled′:′′class="p−2roundedbg−emerald−600text−whitetext−xsdisabled:bg−slate−300">รับเงินสด</button><buttondata−act="submit−pos"data−pay="qr"{!posCart.length?'disabled':''} class="p-2 rounded bg-emerald-600 text-white text-xs disabled:bg-slate-300">รับเงินสด</button>
+      <button data-act="submit-pos" data-pay="qr" !posCart.length?′disabled′:′′class="p−2roundedbg−emerald−600text−whitetext−xsdisabled:bg−slate−300">รับเงินสด</button><buttondata−act="submit−pos"data−pay="qr"{!posCart.length?'disabled':''} class="p-2 rounded bg-sky-600 text-white text-xs disabled:bg-slate-300">โอน/QR</button>
     </div>`;
 }
 function renderPosCartPanel() {
@@ -941,12 +941,12 @@ function posView() {
     <section class="lg:col-span-2 bg-white p-4 rounded-2xl border">
       <h2 class="font-bold mb-3">เลือกเมนู</h2>
       <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
-        ${sortedMenu().filter(m=>m.available!==false).map(m=>`<button data-act="pos-add" data-id="${esc(m.id)}" ${m.soldOut?'disabled':''} class="p-3 text-left rounded-xl border hover:border-emerald-500 ${m.soldOut?'opacity-50':''}">
-          <b class="text-xs">${esc(m.name)}</b><div class="text-xs text-emerald-700">${m.soldOut?'หมดวันนี้':'฿'+money(m.price)}</div>
+        {sortedMenu().filter(m=>m.available!==false).map(m=>`<button data-act="pos-add" data-id="{esc(m.id)}" m.soldOut?′disabled′:′′class="p−3text−leftrounded−xlborderhover:border−emerald−500{m.soldOut?'disabled':''} class="p-3 text-left rounded-xl border hover:border-emerald-500 m.soldOut?′disabled′:′′class="p−3text−leftrounded−xlborderhover:border−emerald−500{m.soldOut?'opacity-50':''}">
+          <b class="text-xs">esc(m.name)</b><divclass="text−xstext−emerald−700">{esc(m.name)}</b><div class="text-xs text-emerald-700">esc(m.name)</b><divclass="text−xstext−emerald−700">{m.soldOut?'หมดวันนี้':'฿'+money(m.price)}</div>
         </button>`).join('')}
       </div>
     </section>
-    <aside id="posCartPanel" class="bg-white p-4 rounded-2xl border h-fit space-y-3">${posCartPanelHtml()}</aside>
+    <aside id="posCartPanel" class="bg-white p-4 rounded-2xl border h-fit space-y-3">{posCartPanelHtml()}</aside>
   </div>`;
 }
 function addPosItem(id) {
@@ -971,7 +971,7 @@ async function submitPos(payMethod) {
     }, 'กำลังเปิดบิล POS...');
     posCart = [];
     posDiscount = 0;
-    toast(`เปิดบิล POS คิว ${result.order?.queueNo || ''} แล้ว`, 'success');
+    toast(`เปิดบิล POS คิว {result.order?.queueNo || ''} แล้ว`, 'success');
     render();
     if (result.order?.id) openReceipt(result.order.id);
   } catch (error) { toast(error.message, 'error'); }
@@ -984,7 +984,7 @@ function menuStockStatus(menu) {
   if (Number(inv.qty) < Number(menu.stockUseQty || 1)) {
     return {
       out: true,
-      label: `สต็อกไม่พอ (เหลือ ${Number(inv.qty)} ${esc(inv.unit || '')})`
+      label: `สต็อกไม่พอ (เหลือ Number(inv.qty){Number(inv.qty)} Number(inv.qty){esc(inv.unit || '')})`
     };
   }
   return null;
@@ -993,23 +993,23 @@ function menuStockStatus(menu) {
 function menuAdminView() {
   return `<div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
     <section class="lg:col-span-2 bg-white p-4 rounded-2xl border space-y-3">
-      <div class="flex justify-between"><h2 class="font-bold">เมนู (${state.menu.length})</h2><button data-act="menu-form" class="px-3 py-1.5 bg-emerald-600 text-white rounded-xl text-xs">เพิ่มเมนู</button></div>
-      ${state.menu.map(m=>{
+      <div class="flex justify-between"><h2 class="font-bold">เมนู (state.menu.length)</h2><buttondata−act="menu−form"class="px−3py−1.5bg−emerald−600text−whiterounded−xltext−xs">เพิ่มเมนู</button></div>{state.menu.length})</h2><button data-act="menu-form" class="px-3 py-1.5 bg-emerald-600 text-white rounded-xl text-xs">เพิ่มเมนู</button></div>
+      state.menu.length)</h2><buttondata−act="menu−form"class="px−3py−1.5bg−emerald−600text−whiterounded−xltext−xs">เพิ่มเมนู</button></div>{state.menu.map(m=>{
         const stock = menuStockStatus(m);
         return `<div class="py-2 border-b flex justify-between gap-2">
         <div>
           <div class="flex items-center gap-1.5 flex-wrap">
-            <b class="text-sm">${esc(m.name)}</b>
-            <span class="text-emerald-700">฿${money(m.price)}</span>
-            ${m.soldOut ? `<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px]">หมด</span>` : ''}
+            <b class="text-sm">esc(m.name)</b><spanclass="text−emerald−700">฿{esc(m.name)}</b>
+            <span class="text-emerald-700">฿esc(m.name)</b><spanclass="text−emerald−700">฿{money(m.price)}</span>
+            m.soldOut?‘<spanclass="px−1.5py−0.5roundedbg−rose−100text−rose−700text−[10px]">หมด</span>‘:′′</div><divclass="text−xstext−slate−500">{m.soldOut ? `<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px]">หมด</span>` : ''}
           </div>
-          <div class="text-xs text-slate-500">${esc(m.category||'')}</div>
-          ${stock && stock.out ? `<div class="text-[10px] text-amber-700">⚠ ${esc(stock.label)} — เติมสต็อกจึงจะเปิดขายได้</div>` : ''}
+          <div class="text-xs text-slate-500">m.soldOut?‘<spanclass="px−1.5py−0.5roundedbg−rose−100text−rose−700text−[10px]">หมด</span>‘:′′</div><divclass="text−xstext−slate−500">{esc(m.category||'')}</div>
+          {stock && stock.out ? `<div class="text-[10px] text-amber-700">⚠ {esc(stock.label)} — เติมสต็อกจึงจะเปิดขายได้</div>` : ''}
         </div>
         <div class="flex gap-1 items-center">
-          <button data-act="soldout" data-id="${esc(m.id)}" data-value="${m.soldOut?'false':'true'}" class="px-2 py-1 rounded ${m.soldOut?'bg-emerald-50 text-emerald-700':'bg-amber-50 text-amber-700'} text-xs">${m.soldOut?'เปิดขาย':'หมดวันนี้'}</button>
-          <button data-act="menu-form" data-id="${esc(m.id)}" class="px-2 py-1 rounded bg-slate-100 text-xs">แก้ไข</button>
-          <button data-act="delete-menu" data-id="${esc(m.id)}" class="px-2 py-1 rounded bg-rose-50 text-rose-700 text-xs">ลบ</button>
+          <button data-act="soldout" data-id="esc(m.id)"data−value="{esc(m.id)}" data-value="esc(m.id)"data−value="{m.soldOut?'false':'true'}" class="px-2 py-1 rounded m.soldOut?′bg−emerald−50text−emerald−700′:′bg−amber−50text−amber−700′text−xs">{m.soldOut?'bg-emerald-50 text-emerald-700':'bg-amber-50 text-amber-700'} text-xs">m.soldOut?′bg−emerald−50text−emerald−700′:′bg−amber−50text−amber−700′text−xs">{m.soldOut?'เปิดขาย':'หมดวันนี้'}</button>
+          <button data-act="menu-form" data-id="esc(m.id)"class="px−2py−1roundedbg−slate−100text−xs">แก้ไข</button><buttondata−act="delete−menu"data−id="{esc(m.id)}" class="px-2 py-1 rounded bg-slate-100 text-xs">แก้ไข</button>
+          <button data-act="delete-menu" data-id="esc(m.id)"class="px−2py−1roundedbg−slate−100text−xs">แก้ไข</button><buttondata−act="delete−menu"data−id="{esc(m.id)}" class="px-2 py-1 rounded bg-rose-50 text-rose-700 text-xs">ลบ</button>
         </div>
       </div>`;
       }).join('')}
@@ -1017,12 +1017,12 @@ function menuAdminView() {
         <div class="space-y-2">
           <h3 class="font-semibold text-sm">หมวดหมู่</h3>
           <div class="flex gap-2"><input id="newCategory" class="border rounded-xl p-2 text-xs flex-1" placeholder="ชื่อหมวดหมู่"><button data-act="add-category" class="bg-slate-900 text-white rounded-xl px-3 text-xs">เพิ่ม</button></div>
-          <div class="flex flex-wrap gap-1">${state.categories.map(c=>`<button data-act="remove-category" data-id="${esc(c)}" class="px-2 py-1 bg-slate-100 rounded-full text-xs">${esc(c)} ×</button>`).join('')}</div>
+          <div class="flex flex-wrap gap-1">{state.categories.map(c=>`<button data-act="remove-category" data-id="{esc(c)}" class="px-2 py-1 bg-slate-100 rounded-full text-xs">{esc(c)} ×</button>`).join('')}</div>
         </div>
         <div class="space-y-2">
           <h3 class="font-semibold text-sm">ท็อปปิ้งกลาง</h3>
           <div class="flex gap-1"><input id="addonName" class="border rounded p-2 text-xs flex-1" placeholder="ชื่อ"><input id="addonPrice" type="number" step="1" class="border rounded p-2 text-xs w-20" placeholder="ราคา"><button data-act="add-addon" class="bg-emerald-600 text-white rounded px-2 text-xs">เพิ่ม</button></div>
-          ${state.addons.map(a=>`<div class="flex justify-between text-xs py-1">${esc(a.label)} (+฿${money(a.price)})<button data-act="remove-addon" data-id="${esc(a.id)}" class="text-rose-600">ลบ</button></div>`).join('')}
+          {state.addons.map(a=>`<div class="flex justify-between text-xs py-1">esc(a.label)(+฿{esc(a.label)} (+฿esc(a.label)(+฿{money(a.price)})<button data-act="remove-addon" data-id="{esc(a.id)}" class="text-rose-600">ลบ</button></div>`).join('')}
         </div>
       </div>
     </section>
@@ -1035,36 +1035,36 @@ function menuAdminView() {
         <input id="invMin" type="number" step="0.1" class="border rounded p-2 text-xs" value="1" placeholder="ขั้นต่ำ">
       </div>
       <button data-act="save-inventory" class="w-full p-2 rounded bg-slate-900 text-white text-xs">บันทึกสต็อก</button>
-      ${state.inventory.map(item=>`<div class="border-t py-2 flex justify-between text-xs">
-        <span>${esc(item.name)}: ${Number(item.qty)} ${esc(item.unit)} (ขั้นต่ำ ${Number(item.minQty)})</span>
-        <button data-act="delete-inventory" data-id="${esc(item.id)}" class="text-rose-600">ลบ</button>
+      {state.inventory.map(item=>`<div class="border-t py-2 flex justify-between text-xs">
+        <span>esc(item.name):{esc(item.name)}: esc(item.name):{Number(item.qty)} esc(item.unit)(ขั้นต่ำ{esc(item.unit)} (ขั้นต่ำ esc(item.unit)(ขั้นต่ำ{Number(item.minQty)})</span>
+        <button data-act="delete-inventory" data-id="{esc(item.id)}" class="text-rose-600">ลบ</button>
       </div>`).join('')}
     </aside>
   </div>`;
 }
 function menuForm(id='') {
   const menu = state.menu.find(m=>String(m.id)===String(id)) || {};
-  const custom = (menu.customAddons || []).map(a=>`${a.label}:${Math.round(Number(a.price||0))}`).join(', ');
+  const custom = (menu.customAddons || []).map(a=>`{a.label}:Math.round(Number(a.price∣∣0))‘).join(′,′);openModal(‘<divclass="bg−whiterounded−2xlmax−w−mdw−fullp−5space−y−3max−h−[90vh]overflow−y−auto"><divclass="flexjustify−between"><b>{Math.round(Number(a.price||0))}`).join(', ');
   openModal(`<div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-3 max-h-[90vh] overflow-y-auto">
-    <div class="flex justify-between"><b>${menu.id?'แก้ไขเมนู':'เพิ่มเมนู'}</b><button data-act="close">✕</button></div>
-    <input id="mfName" value="${esc(menu.name||'')}" class="w-full border rounded p-2 text-sm" placeholder="ชื่อเมนู">
+    <div class="flex justify-between"><b>Math.round(Number(a.price∣∣0))‘).join(′,′);openModal(‘<divclass="bg−whiterounded−2xlmax−w−mdw−fullp−5space−y−3max−h−[90vh]overflow−y−auto"><divclass="flexjustify−between"><b>{menu.id?'แก้ไขเมนู':'เพิ่มเมนู'}</b><button data-act="close">✕</button></div>
+    <input id="mfName" value="esc(menu.name∣∣′′)"class="w−fullborderroundedp−2text−sm"placeholder="ชื่อเมนู"><divclass="gridgrid−cols−2gap−2"><inputid="mfPrice"type="number"step="1"value="{esc(menu.name||'')}" class="w-full border rounded p-2 text-sm" placeholder="ชื่อเมนู">
     <div class="grid grid-cols-2 gap-2">
-      <input id="mfPrice" type="number" step="1" value="${Math.round(Number(menu.price??60))}" class="border rounded p-2 text-sm" placeholder="ราคา">
-      <select id="mfCategory" class="border rounded p-2 text-sm">${state.categories.map(c=>`<option ${menu.category===c?'selected':''}>${esc(c)}</option>`).join('')}</select>
+      <input id="mfPrice" type="number" step="1" value="esc(menu.name∣∣′′)"class="w−fullborderroundedp−2text−sm"placeholder="ชื่อเมนู"><divclass="gridgrid−cols−2gap−2"><inputid="mfPrice"type="number"step="1"value="{Math.round(Number(menu.price??60))}" class="border rounded p-2 text-sm" placeholder="ราคา">
+      <select id="mfCategory" class="border rounded p-2 text-sm">{state.categories.map(c=>`<option {menu.category===c?'selected':''}>{esc(c)}</option>`).join('')}</select>
     </div>
     <div class="grid grid-cols-2 gap-2">
-      <input id="mfEmoji" value="${esc(menu.emoji||'🍽️')}" class="border rounded p-2 text-sm" placeholder="อีโมจิ">
-      <input id="mfImage" value="${esc(menu.imageUrl||'')}" class="border rounded p-2 text-xs" placeholder="URL รูป">
+      <input id="mfEmoji" value="{esc(menu.emoji||'🍽️')}" class="border rounded p-2 text-sm" placeholder="อีโมจิ">
+      <input id="mfImage" value="esc(menu.imageUrl∣∣′′)"class="borderroundedp−2text−xs"placeholder="URLรูป"></div><inputid="mfDesc"value="{esc(menu.imageUrl||'')}" class="border rounded p-2 text-xs" placeholder="URL รูป">
     </div>
-    <input id="mfDesc" value="${esc(menu.desc||'')}" class="w-full border rounded p-2 text-sm" placeholder="คำอธิบาย">
-    <input id="mfAddons" value="${esc(custom)}" class="w-full border rounded p-2 text-xs" placeholder="ท็อปปิ้งเฉพาะ เช่น ไข่ดาว:10, หมูกรอบ:20">
+    <input id="mfDesc" value="esc(menu.imageUrl∣∣′′)"class="borderroundedp−2text−xs"placeholder="URLรูป"></div><inputid="mfDesc"value="{esc(menu.desc||'')}" class="w-full border rounded p-2 text-sm" placeholder="คำอธิบาย">
+    <input id="mfAddons" value="esc(custom)"class="w−fullborderroundedp−2text−xs"placeholder="ท็อปปิ้งเฉพาะเช่นไข่ดาว:10,หมูกรอบ:20"><selectid="mfStock"class="w−fullborderroundedp−2text−xs"><optionvalue="">ไม่ผูกสต็อก</option>{esc(custom)}" class="w-full border rounded p-2 text-xs" placeholder="ท็อปปิ้งเฉพาะ เช่น ไข่ดาว:10, หมูกรอบ:20">
     <select id="mfStock" class="w-full border rounded p-2 text-xs">
       <option value="">ไม่ผูกสต็อก</option>
-      ${state.inventory.map(i=>`<option value="${esc(i.id)}" ${menu.stockId===i.id?'selected':''}>${esc(i.name)}</option>`).join('')}
+      esc(custom)"class="w−fullborderroundedp−2text−xs"placeholder="ท็อปปิ้งเฉพาะเช่นไข่ดาว:10,หมูกรอบ:20"><selectid="mfStock"class="w−fullborderroundedp−2text−xs"><optionvalue="">ไม่ผูกสต็อก</option>{state.inventory.map(i=>`<option value="esc(i.id)"{esc(i.id)}" esc(i.id)"{menu.stockId===i.id?'selected':''}>{esc(i.name)}</option>`).join('')}
     </select>
-    <input id="mfStockUse" type="number" step="0.1" value="${Number(menu.stockUseQty||1)}" class="w-full border rounded p-2 text-xs" placeholder="ใช้สต็อกต่อจาน">
-    <label class="text-xs"><input id="mfBest" type="checkbox" ${menu.bestSeller?'checked':''}> เมนูแนะนำ</label>
-    <button data-act="save-menu" data-id="${esc(menu.id||'')}" class="w-full p-2.5 rounded-xl bg-emerald-600 text-white text-sm">บันทึกเมนู</button>
+    <input id="mfStockUse" type="number" step="0.1" value="{Number(menu.stockUseQty||1)}" class="w-full border rounded p-2 text-xs" placeholder="ใช้สต็อกต่อจาน">
+    <label class="text-xs"><input id="mfBest" type="checkbox" menu.bestSeller?′checked′:′′>เมนูแนะนำ</label><buttondata−act="save−menu"data−id="{menu.bestSeller?'checked':''}> เมนูแนะนำ</label>
+    <button data-act="save-menu" data-id="menu.bestSeller?′checked′:′′>เมนูแนะนำ</label><buttondata−act="save−menu"data−id="{esc(menu.id||'')}" class="w-full p-2.5 rounded-xl bg-emerald-600 text-white text-sm">บันทึกเมนู</button>
   </div>`;
 }
 function parseCustomAddons(text) {
@@ -1072,7 +1072,7 @@ function parseCustomAddons(text) {
     const i=part.lastIndexOf(':');
     const label=(i<0?part:part.slice(0,i)).trim();
     const price=i<0?0:Math.round(Number(part.slice(i+1).trim()||0));
-    return { id:`ca_${index}`, label, price:Math.max(0,price) };
+    return { id:`ca_{index}`, label, price:Math.max(0,price) };
   }).filter(x=>x.label);
 }
 
@@ -1086,29 +1086,29 @@ function settingsView() {
     <section class="bg-white p-5 rounded-2xl border space-y-3">
       <h2 class="font-bold">ตั้งค่าร้าน</h2>
       <label class="block text-xs">Google Apps Script Web App URL</label>
-      <input id="cfgApi" value="${esc(apiUrl())}" class="w-full border rounded-xl p-2 text-xs">
+      <input id="cfgApi" value="{esc(apiUrl())}" class="w-full border rounded-xl p-2 text-xs">
       <label class="block text-xs">Webhook Secret ใหม่ (เว้นว่างหากไม่เปลี่ยน)</label>
       <input id="cfgWebhook" type="password" value="" autocomplete="new-password" class="w-full border rounded-xl p-2 text-xs" placeholder="ไม่แสดงค่าเดิม">
       <div class="grid grid-cols-2 gap-2">
-        ${settingInput('cfgShop','ชื่อร้าน',cfg.shopName)}
-        ${settingInput('cfgReceiver','ผู้รับเงิน',cfg.receiverName)}
-        ${settingInput('cfgTax','เลขผู้เสียภาษี',cfg.shopTaxId)}
-        ${settingInput('cfgPhone','สาขา / เบอร์โทร',cfg.shopPhone)}
+        settingInput(′cfgShop′,′ชื่อร้าน′,cfg.shopName){settingInput('cfgShop','ชื่อร้าน',cfg.shopName)}
+        settingInput(′cfgShop′,′ชื่อร้าน′,cfg.shopName){settingInput('cfgReceiver','ผู้รับเงิน',cfg.receiverName)}
+        settingInput(′cfgTax′,′เลขผู้เสียภาษี′,cfg.shopTaxId){settingInput('cfgTax','เลขผู้เสียภาษี',cfg.shopTaxId)}
+        settingInput(′cfgTax′,′เลขผู้เสียภาษี′,cfg.shopTaxId){settingInput('cfgPhone','สาขา / เบอร์โทร',cfg.shopPhone)}
       </div>
-      ${settingInput('cfgAddress','ที่อยู่ร้าน',cfg.shopAddress)}
+      settingInput(′cfgAddress′,′ที่อยู่ร้าน′,cfg.shopAddress)<divclass="gridgrid−cols−3gap−2">{settingInput('cfgAddress','ที่อยู่ร้าน',cfg.shopAddress)}
       <div class="grid grid-cols-3 gap-2">
-        ${settingInput('cfgPromptpay','พร้อมเพย์',cfg.promptpayId)}
-        ${settingInput('cfgBank','ธนาคาร',cfg.bankName)}
-        ${settingInput('cfgBankNo','เลขบัญชี',cfg.bankAccountNo)}
+        settingInput(′cfgAddress′,′ที่อยู่ร้าน′,cfg.shopAddress)<divclass="gridgrid−cols−3gap−2">{settingInput('cfgPromptpay','พร้อมเพย์',cfg.promptpayId)}
+        settingInput(′cfgBank′,′ธนาคาร′,cfg.bankName){settingInput('cfgBank','ธนาคาร',cfg.bankName)}
+        settingInput(′cfgBank′,′ธนาคาร′,cfg.bankName){settingInput('cfgBankNo','เลขบัญชี',cfg.bankAccountNo)}
       </div>
       <label class="block text-xs">ตัวเลือกระดับความเผ็ด คั่นด้วยจุลภาค</label>
-      <input id="cfgSpicyOptions" value="${esc((cfg.spicyOptions||[]).join(', '))}" class="w-full border rounded-xl p-2 text-xs">
-      <label class="text-xs"><input id="cfgSpicyEnabled" type="checkbox" ${cfg.spicyEnabled!==false?'checked':''}> เปิดตัวเลือกระดับความเผ็ด</label>
+      <input id="cfgSpicyOptions" value="esc((cfg.spicyOptions∣∣[]).join(′,′))"class="w−fullborderrounded−xlp−2text−xs"><labelclass="text−xs"><inputid="cfgSpicyEnabled"type="checkbox"{esc((cfg.spicyOptions||[]).join(', '))}" class="w-full border rounded-xl p-2 text-xs">
+      <label class="text-xs"><input id="cfgSpicyEnabled" type="checkbox" esc((cfg.spicyOptions∣∣[]).join(′,′))"class="w−fullborderrounded−xlp−2text−xs"><labelclass="text−xs"><inputid="cfgSpicyEnabled"type="checkbox"{cfg.spicyEnabled!==false?'checked':''}> เปิดตัวเลือกระดับความเผ็ด</label>
       <div class="grid grid-cols-2 gap-2">
-        ${settingInput('cfgBanner','URL แบนเนอร์',cfg.bannerImageUrl)}
-        ${settingInput('cfgLogo','URL โลโก้',cfg.logoDataUrl)}
-        ${settingInput('cfgQr','URL QR สำรอง',cfg.qrImageUrl)}
-        ${settingInput('cfgSignature','URL ลายเซ็น',cfg.signatureImageUrl)}
+        settingInput(′cfgBanner′,′URLแบนเนอร์′,cfg.bannerImageUrl){settingInput('cfgBanner','URL แบนเนอร์',cfg.bannerImageUrl)}
+        settingInput(′cfgBanner′,′URLแบนเนอร์′,cfg.bannerImageUrl){settingInput('cfgLogo','URL โลโก้',cfg.logoDataUrl)}
+        settingInput(′cfgQr′,′URLQRสำรอง′,cfg.qrImageUrl){settingInput('cfgQr','URL QR สำรอง',cfg.qrImageUrl)}
+        settingInput(′cfgQr′,′URLQRสำรอง′,cfg.qrImageUrl){settingInput('cfgSignature','URL ลายเซ็น',cfg.signatureImageUrl)}
       </div>
       <div class="grid grid-cols-2 gap-2">
         <div><label class="text-xs">PIN พนักงานใหม่</label><input id="cfgStaffPin" type="password" class="w-full border rounded p-2 text-sm" autocomplete="new-password"></div>
@@ -1119,20 +1119,20 @@ function settingsView() {
     <aside class="bg-white p-5 rounded-2xl border space-y-3 h-fit">
       <h2 class="font-bold">ปิดกะและจัดการคิว</h2>
       <div class="p-3 bg-slate-50 rounded-xl text-xs">
-        <div>บิลที่รับเงินแล้ว: <b>${paid.length}</b></div>
-        <div>QR ฿${money(qr)} • เงินสด ฿${money(cash)} • รวม ฿${money(qr+cash)}</div>
+        <div>บิลที่รับเงินแล้ว: <b>paid.length</b></div><div>QR฿{paid.length}</b></div>
+        <div>QR ฿paid.length</b></div><div>QR฿{money(qr)} • เงินสด ฿money(cash)•รวม฿{money(cash)} • รวม ฿money(cash)•รวม฿{money(qr+cash)}</div>
       </div>
       <div class="flex gap-2">
         <button data-act="close-shift" class="flex-1 p-2 rounded-xl bg-slate-900 text-white text-xs">บันทึกปิดกะ</button>
         <button data-act="reset-queue" class="flex-1 p-2 rounded-xl bg-rose-600 text-white text-xs">ล้างคิว</button>
       </div>
       <h3 class="font-semibold text-sm">ประวัติปิดกะ</h3>
-      ${(state.shiftReports||[]).slice(0,5).map(s=>`<div class="flex justify-between text-xs border-t py-2"><span>${esc(s.closedAt)} (${Number(s.billCount)} บิล)</span><b>฿${money(s.grandTotal)}</b></div>`).join('') || '<div class="text-xs text-slate-400">ยังไม่มีข้อมูล</div>'}
+      {(state.shiftReports||[]).slice(0,5).map(s=>`<div class="flex justify-between text-xs border-t py-2"><span>{esc(s.closedAt)} (Number(s.billCount)บิล)</span><b>฿{Number(s.billCount)} บิล)</span><b>฿Number(s.billCount)บิล)</span><b>฿{money(s.grandTotal)}</b></div>`).join('') || '<div class="text-xs text-slate-400">ยังไม่มีข้อมูล</div>'}
     </aside>
   </div>`;
 }
 function settingInput(id,label,value) {
-  return `<div><label class="block text-xs">${esc(label)}</label><input id="${id}" value="${esc(value||'')}" class="w-full border rounded-xl p-2 text-sm"></div>`;
+  return `<div><label class="block text-xs">esc(label)</label><inputid="{esc(label)}</label><input id="esc(label)</label><inputid="{id}" value="{esc(value||'')}" class="w-full border rounded-xl p-2 text-sm"></div>`;
 }
 
 document.addEventListener('click', async event => {
@@ -1205,7 +1205,7 @@ document.addEventListener('click', async event => {
       if (!item) return;
       const qty=Math.max(1,Number(document.getElementById('modalQty')?.textContent||1));
       const current=cart.reduce((s,x)=>s+Number(x.qty||1),0);
-      if (current+qty>MAX_QTY) return toast(`สั่งได้สูงสุด ${MAX_QTY} รายการ`,'warn');
+      if (current+qty>MAX_QTY) return toast(`สั่งได้สูงสุด {MAX_QTY} รายการ`,'warn');
       const addons=[...document.querySelectorAll('.addon-option:checked')];
       const extra=addons.reduce((s,x)=>{
         const all=(item.customAddons?.length?item.customAddons:state.addons);
@@ -1222,7 +1222,7 @@ document.addEventListener('click', async event => {
     }
     if (action === 'cart-qty') {
       const index=Number(button.dataset.index), delta=Number(button.dataset.delta);
-      if (delta>0 && cart.reduce((s,x)=>s+Number(x.qty||1),0)>=MAX_QTY) return toast(`สั่งได้สูงสุด ${MAX_QTY} รายการ`,'warn');
+      if (delta>0 && cart.reduce((s,x)=>s+Number(x.qty||1),0)>=MAX_QTY) return toast(`สั่งได้สูงสุด {MAX_QTY} รายการ`,'warn');
       if (!cart[index]) return;
       cart[index].qty+=delta;
       if (cart[index].qty<=0) cart.splice(index,1);
@@ -1262,7 +1262,7 @@ document.addEventListener('click', async event => {
           if (pay==='qr') {
             openQr(result.order);
           } else {
-            toast(`รับออเดอร์แล้ว คิว ${result.order.queueNo}`,'success');
+            toast(`รับออเดอร์แล้ว คิว {result.order.queueNo}`,'success');
             openReceipt(result.order.id);
           }
         }
@@ -1451,7 +1451,7 @@ setInterval(()=>{
   const el=document.getElementById('qrCountdown');
   if(!el) return;
   const left=Math.max(0,Math.floor((activeQrPaymentModal.expires-Date.now())/1000));
-  el.textContent=`เวลาชำระ ${String(Math.floor(left/60)).padStart(2,'0')}:${String(left%60).padStart(2,'0')}`;
+  el.textContent=`เวลาชำระ String(Math.floor(left/60)).padStart(2,′0′):{String(Math.floor(left/60)).padStart(2,'0')}:String(Math.floor(left/60)).padStart(2,′0′):{String(left%60).padStart(2,'0')}`;
   if(left===0) {
     activeQrPaymentModal=null;
     closeModal();
