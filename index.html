@@ -65,10 +65,12 @@ const STORAGE = {
   sound: 'thai_food_sound_enabled_v4',
   orderId: 'thai_food_customer_order_id_v4',
   orderData: 'thai_food_customer_order_data_v4',
+  ordersHistory: 'thai_food_customer_orders_history_v4',
   customerProfile: 'thai_food_customer_profile_v4'
 };
 
 const MAX_QTY = 15;
+const MAX_SAVED_CUSTOMER_ORDERS = 15;
 let soundEnabled = localStorage.getItem(STORAGE.sound) !== '0';
 let staffUnlocked = sessionStorage.getItem(STORAGE.unlocked) === '1';
 let staffRole = sessionStorage.getItem(STORAGE.role) || '';
@@ -79,6 +81,7 @@ let inflightRequests = 0;
 let logoTapCount = 0;
 let logoTapTimer = null;
 let refreshTimer = null;
+let isSyncingCustomerOrders = false;
 
 let state = {
   config: {
@@ -229,33 +232,137 @@ function closeLoadingModal(force=false) {
 function clearCartState() {
   cart = [];
 }
+
+/* ----------------------------- Customer Orders History ----------------------------- */
+
+function readCustomerHistoryList() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORAGE.ordersHistory) || '[]');
+    if (Array.isArray(raw)) return raw.filter(x => x && x.id);
+  } catch (_) {}
+  try {
+    const single = JSON.parse(localStorage.getItem(STORAGE.orderData) || 'null');
+    if (single && single.id) return [single];
+  } catch (_) {}
+  return [];
+}
+
+function writeCustomerHistoryList(list) {
+  const clean = (Array.isArray(list) ? list : [])
+    .filter(x => x && x.id)
+    .slice(0, MAX_SAVED_CUSTOMER_ORDERS);
+  try {
+    localStorage.setItem(STORAGE.ordersHistory, JSON.stringify(clean));
+    if (clean[0]) {
+      localStorage.setItem(STORAGE.orderId, clean[0].id);
+      localStorage.setItem(STORAGE.orderData, JSON.stringify(clean[0]));
+    }
+  } catch (_) {}
+}
+
 function getSnapshot(id) {
+  const list = readCustomerHistoryList();
+  if (id) {
+    const found = list.find(x => x.id === id);
+    if (found) return found;
+  }
   try {
     const data = JSON.parse(localStorage.getItem(STORAGE.orderData) || 'null');
     return data && (!id || data.id === id) ? data : null;
   } catch (_) { return null; }
 }
+
 function saveSnapshot(order) {
   if (!order?.id) return;
-  const prev = getSnapshot(order.id) || {};
+  const list = readCustomerHistoryList();
+  const prev = list.find(x => x.id === order.id) || {};
   const merged = {
     ...prev,
     ...order,
+    items: Array.isArray(order.items) && order.items.length ? order.items : (prev.items || []),
+    cancelReason: String(order.cancelReason ?? prev.cancelReason ?? '').trim(),
+    cancelledAt: String(order.cancelledAt ?? prev.cancelledAt ?? '').trim(),
     customerName: pickRealName([order.customerName, prev.customerName, customerName]) || 'ลูกค้า',
     customerAddress: String(order.customerAddress || prev.customerAddress || customerAddress || '').trim(),
     customerPhone: String(order.customerPhone || prev.customerPhone || customerPhone || '').trim()
   };
+
+  const nextList = [merged, ...list.filter(x => x.id !== order.id)];
   try {
-    localStorage.setItem(STORAGE.orderId, merged.id);
-    localStorage.setItem(STORAGE.orderData, JSON.stringify(merged));
+    writeCustomerHistoryList(nextList);
   } catch (_) {
     toast('บันทึกข้อมูลคิวในเครื่องไม่ได้ กรุณาเก็บข้อมูลบิลไว้', 'warn');
   }
 }
+
+function removeSnapshotOrder(orderId) {
+  const list = readCustomerHistoryList().filter(x => x.id !== orderId);
+  if (!list.length) {
+    clearSnapshot();
+    return;
+  }
+  writeCustomerHistoryList(list);
+}
+
 function clearSnapshot() {
   localStorage.removeItem(STORAGE.orderId);
   localStorage.removeItem(STORAGE.orderData);
+  localStorage.removeItem(STORAGE.ordersHistory);
 }
+
+function getCustomerOrdersToDisplay() {
+  const history = readCustomerHistoryList();
+  return history
+    .map(snap => {
+      const live = state.orders.find(o => o.id === snap.id);
+      const cancelInfo = getOrderCancelInfo(live || snap);
+      return {
+        ...snap,
+        ...(live || {}),
+        customerToken: snap.customerToken || live?.customerToken || '',
+        items: (Array.isArray(live?.items) && live.items.length)
+          ? live.items
+          : (snap.items || []),
+        cancelReason: cancelInfo.reason,
+        cancelledAt: cancelInfo.at
+      };
+    })
+    .filter(o => o.status !== 'picked_up');
+}
+
+async function syncCustomerOrdersFromServer() {
+  if (staffUnlocked || isSyncingCustomerOrders) return;
+  const history = readCustomerHistoryList().filter(x => x.id && x.customerToken);
+  if (!history.length) return;
+
+  isSyncingCustomerOrders = true;
+  try {
+    const res = await fetch(`${apiUrl()}?t=${Date.now()}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      cache: 'no-store',
+      body: JSON.stringify({
+        action: 'getMyOrders',
+        orders: history.slice(0, 10).map(x => ({
+          orderId: x.id,
+          customerToken: x.customerToken
+        }))
+      })
+    });
+    const json = await res.json();
+    if (json?.ok && Array.isArray(json.orders)) {
+      json.orders.forEach(srvOrder => {
+        if (srvOrder && srvOrder.id) {
+          saveSnapshot(srvOrder);
+        }
+      });
+    }
+  } catch (_) {}
+  finally {
+    isSyncingCustomerOrders = false;
+  }
+}
+
 function sessionPin() { return staffPin(); }
 
 async function postApi(payload, loadingText='') {
@@ -302,6 +409,9 @@ async function loadData(forceRender=false, loadingText='') {
     }
     if (json?.ok && json.data) {
       applyData(json.data);
+      if (!staffUnlocked) {
+        await syncCustomerOrdersFromServer();
+      }
       isLoadingData = false;
       if (forceRender && !isModalOpen()) render();
     } else {
@@ -338,13 +448,13 @@ function applyData(data) {
   ['categories','menu','menuOrder','addons','inventory','shiftReports','cancelledOrders']
     .forEach(key => { if (Array.isArray(data[key])) state[key] = data[key]; });
 
-  const id = localStorage.getItem(STORAGE.orderId);
-  if (id) {
-    const order = state.orders.find(item => item.id === id);
+  const history = readCustomerHistoryList();
+  history.forEach(snap => {
+    const order = state.orders.find(item => item.id === snap.id);
     if (order) {
       saveSnapshot(order);
     }
-  }
+  });
 }
 async function verifyPin() {
   const pin = prompt('กรอกรหัส PIN พนักงานหรือผู้จัดการ');
@@ -478,15 +588,29 @@ function customerSkeletonView() {
       </div>
     </div>`;
 }
+
+function getOrderCancelInfo(order) {
+  if (!order) return { reason: '', at: '' };
+  let reason = String(order.cancelReason || '').trim();
+  let at = String(order.cancelledAt || '').trim();
+  if (!reason && Array.isArray(state.cancelledOrders) && order.id) {
+    const found = state.cancelledOrders.find(c => String(c.id) === String(order.id));
+    if (found) {
+      reason = String(found.reason || '').trim();
+      at = String(found.cancelledAt || '').trim();
+    }
+  }
+  return { reason, at };
+}
+
 function customerView() {
   const cfg = state.config || {};
   const categories = ['ทั้งหมด', ...(state.categories || [])];
   const items = visibleMenu();
   const total = cart.reduce((s,x) => s + Number(x.price || 0) * Number(x.qty || 1), 0);
   const qty = cart.reduce((s,x) => s + Number(x.qty || 1), 0);
-  const orderId = localStorage.getItem(STORAGE.orderId) || '';
-  const snapshot = orderId ? getSnapshot(orderId) : null;
-  const current = state.orders.find(o => o.id === orderId) || snapshot;
+  const myOrders = getCustomerOrdersToDisplay();
+  const latestOrder = myOrders[0] || null;
 
   return `
     <div class="max-w-3xl mx-auto bg-white min-h-screen shadow-sm ${qty ? 'pb-24' : 'pb-8'}">
@@ -501,7 +625,7 @@ function customerView() {
         </button>
         <div class="absolute top-3 right-3 flex gap-1.5">
           <button data-act="refresh" class="px-2.5 py-1.5 rounded-full bg-white/95 text-xs font-medium">🔄 อัปเดต</button>
-          ${orderId ? `<button data-act="receipt" data-id="${esc(orderId)}" class="w-8 h-8 rounded-full bg-white/95 text-xs">🧾</button>` : ''}
+          ${latestOrder ? `<button data-act="receipt" data-id="${esc(latestOrder.id)}" class="w-8 h-8 rounded-full bg-white/95 text-xs">🧾</button>` : ''}
         </div>
         <div class="-mt-11 relative text-center">
           <div data-act="secret-logo" class="mx-auto w-[88px] h-[88px] rounded-full bg-emerald-600 border-4 border-white overflow-hidden flex items-center justify-center text-3xl text-white select-none cursor-pointer">
@@ -520,17 +644,37 @@ function customerView() {
       </div>
       ${searchQuery ? `<div class="px-4 py-2"><input id="searchInput" value="${esc(searchQuery)}" placeholder="ค้นหาเมนู" class="w-full border rounded-xl px-3 py-2 text-sm"></div>` : ''}
 
-      ${current && current.status !== 'picked_up' ? `
-        <div class="mx-4 mt-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex justify-between items-center gap-2">
-          <div class="text-sm">
-            <b>คิว ${esc(current.queueNo || '')}</b>
-            <div class="text-xs text-emerald-800">${statusText(current.status)} • ฿${money(current.total)}</div>
+      ${myOrders.length ? `
+        <div class="mx-4 mt-4 space-y-2">
+          <div class="flex items-center justify-between text-xs text-slate-500 px-1">
+            <span>🧾 บิลของคุณ (${myOrders.length} รายการ)</span>
+            <span>สั่งเพิ่มได้โดยบิลเดิมไม่หาย</span>
           </div>
-          <div class="flex gap-1">
-            ${current.payMethod === 'qr' && current.payStatus !== 'paid'
-              ? `<button data-act="qr" data-id="${esc(current.id)}" class="px-2 py-1 rounded bg-emerald-600 text-white text-xs">ดู QR</button>` : ''}
-            <button data-act="receipt" data-id="${esc(current.id)}" class="px-2 py-1 rounded bg-white border text-xs">ดูบิล</button>
-          </div>
+          ${myOrders.map(ord => {
+            const isCancelled = ord.status === 'cancelled';
+            const cancelInfo = isCancelled ? getOrderCancelInfo(ord) : { reason: '', at: '' };
+            return `
+              <div class="p-3 rounded-xl border flex justify-between items-start gap-2 ${
+                isCancelled ? 'bg-rose-50/80 border-rose-200' : 'bg-emerald-50 border-emerald-200'
+              }">
+                <div class="text-sm space-y-0.5">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <b>คิว ${esc(ord.queueNo || '')}</b>
+                    <span class="text-xs ${isCancelled ? 'text-rose-700 font-semibold' : 'text-emerald-800'}">
+                      ${statusText(ord.status)} • ฿${money(ord.total)}
+                    </span>
+                    ${ord.createdAt ? `<span class="text-[11px] text-slate-400">(${esc(ord.createdAt)})</span>` : ''}
+                  </div>
+                  ${isCancelled ? `<div class="text-xs text-rose-700"><b>เหตุผลที่ยกเลิก:</b> ${esc(cancelInfo.reason || 'ไม่ระบุเหตุผล')}</div>` : ''}
+                </div>
+                <div class="flex gap-1 shrink-0 items-center">
+                  ${!isCancelled && ord.payMethod === 'qr' && ord.payStatus !== 'paid'
+                    ? `<button data-act="qr" data-id="${esc(ord.id)}" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-medium">ดู QR</button>` : ''}
+                  <button data-act="receipt" data-id="${esc(ord.id)}" class="px-2.5 py-1.5 rounded-lg bg-white border text-xs font-medium">ดูบิล</button>
+                  ${isCancelled ? `<button data-act="dismiss-my-order" data-id="${esc(ord.id)}" class="px-2 py-1.5 rounded-lg text-rose-600 hover:bg-rose-100 text-xs" title="ซ่อนบิลนี้">✕</button>` : ''}
+                </div>
+              </div>`;
+          }).join('')}
         </div>` : ''}
 
       <div class="px-4 py-5 space-y-4">
@@ -550,10 +694,16 @@ function customerView() {
           ${isLoadingData && !state.orders.length
             ? '<div class="text-xs text-slate-500 flex items-center gap-2"><span class="inline-block w-3 h-3 border-2 border-slate-500 border-t-transparent rounded-full animate-spin"></span>กำลังโหลดคิว...</div>'
             : `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                ${(state.orders || []).filter(o => o.status !== 'picked_up').slice(0,8).map(o => `
-                  <div class="p-2 rounded-xl bg-white border text-xs">
-                    <b>${esc(o.queueNo)}</b><div>${statusText(o.status)}</div>
-                  </div>`).join('') || '<div class="text-xs text-slate-400">ยังไม่มีคิว</div>'}
+                ${(state.orders || []).filter(o => o.status !== 'picked_up').slice(0,8).map(o => {
+                  const isCancelled = o.status === 'cancelled';
+                  const cancelInfo = isCancelled ? getOrderCancelInfo(o) : { reason: '' };
+                  return `
+                  <div class="p-2 rounded-xl border text-xs ${isCancelled ? 'bg-rose-50/70 border-rose-200' : 'bg-white'}">
+                    <b>${esc(o.queueNo)}</b>
+                    <div class="${isCancelled ? 'text-rose-700 font-medium' : ''}">${statusText(o.status)}</div>
+                    ${isCancelled && cancelInfo.reason ? `<div class="text-[11px] text-rose-600 mt-0.5 line-clamp-2">เหตุผล: ${esc(cancelInfo.reason)}</div>` : ''}
+                  </div>`;
+                }).join('') || '<div class="text-xs text-slate-400">ยังไม่มีคิว</div>'}
               </div>`}
         </div>
       </section>
@@ -592,12 +742,13 @@ function statusText(status) {
     pending_cash:'รอชำระเงินสด',
     cooking:'กำลังปรุง',
     ready:'พร้อมรับอาหาร',
-    picked_up:'รับอาหารแล้ว'
+    picked_up:'รับอาหารแล้ว',
+    cancelled:'ยกเลิกแล้ว'
   })[status] || String(status || '');
 }
 function customerInfoModal() {
   openModal(`<div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-3">
-    <div class="flex justify-between"><b>ข้อมูลลูกค้าบนใบเสร็จ</b><button data-act="close">✕</button></div>
+    <div class="flex justify-between"><b>ข้อมูลลูกค้าบนใบเสร็จ</b><button data-act="close" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500">✕</button></div>
     <div>
       <label class="block text-xs mb-1">ชื่อผู้สั่ง</label>
       <input id="customerNameInput" value="${esc(customerName)}" class="w-full border rounded-xl p-2 text-sm" placeholder="ชื่อ-นามสกุล">
@@ -620,7 +771,7 @@ function customizeModal(menuId) {
     ? item.customAddons : (state.addons || []);
   const spicy = item.useSpicy !== false && state.config.spicyEnabled !== false;
   openModal(`<div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto">
-    <div class="flex justify-between"><b>${esc(item.name)} • ฿${money(item.price)}</b><button data-act="close">✕</button></div>
+    <div class="flex justify-between items-center"><b>${esc(item.name)} • ฿${money(item.price)}</b><button data-act="close" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500">✕</button></div>
     ${spicy ? `<div><label class="text-xs font-semibold">ระดับความเผ็ด</label><div class="flex flex-wrap gap-2 mt-2">
       ${(state.config.spicyOptions || ['ไม่เผ็ด','เผ็ดน้อย','เผ็ดกลาง','เผ็ดมาก']).map((s,i) =>
         `<label class="border rounded-xl px-2 py-1.5 text-xs"><input type="radio" name="spicy" value="${esc(s)}" ${i === 1 ? 'checked' : ''}> ${esc(s)}</label>`
@@ -647,7 +798,7 @@ function checkoutModal() {
   const total = cart.reduce((s,x) => s + Number(x.price || 0) * Number(x.qty || 1), 0);
   const count = cart.reduce((s,x) => s + Number(x.qty || 1), 0);
   openModal(`<div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto">
-    <div class="flex justify-between"><b>ตะกร้า (${count}/${MAX_QTY}) • รับกลับบ้าน</b><button data-act="close">✕</button></div>
+    <div class="flex justify-between items-center"><b>ตะกร้า (${count}/${MAX_QTY}) • รับกลับบ้าน</b><button data-act="close" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500">✕</button></div>
     <div class="space-y-2">${cart.map((item,i) => `<div class="p-3 rounded-xl bg-slate-50 border flex justify-between gap-2">
       <div><b class="text-sm">${esc(item.name)} × ${item.qty}</b>
         ${item.spicy ? `<div class="text-xs">เผ็ด: ${esc(item.spicy)}</div>` : ''}
@@ -805,9 +956,9 @@ function openQr(order) {
   const hasQrSource = Boolean(payload || state.config.qrImageUrl);
 
   openModal(`<div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-3 text-center">
-    <div class="flex justify-between items-center">
+    <div class="flex justify-between items-center gap-2">
       <b>ชำระเงินคิว ${esc(order.queueNo)}</b>
-      <button data-act="close-qr" class="px-2 py-1 text-slate-500">✕</button>
+      <button type="button" data-act="close-qr" aria-label="ปิดหน้าต่าง QR" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 font-bold text-base flex items-center justify-center shrink-0">✕</button>
     </div>
     <div class="text-2xl font-bold text-emerald-700">฿${esc(displayAmt)}</div>
     ${hasPenny ? `<div class="text-[11px] text-slate-500">ยอดอาหาร ฿${money(baseAmount)} • เศษตรวจสอบยอดโอนไม่ซ้ำคิวอื่น</div>` : ''}
@@ -824,15 +975,15 @@ function openQr(order) {
     ${promptpay ? `<div class="text-xs text-slate-600">พร้อมเพย์: ${esc(promptpay)}</div>` : ''}
     ${state.config.bankAccountNo ? `<div class="text-xs text-slate-600">${esc(state.config.bankName || '')}: ${esc(state.config.bankAccountNo)}</div>` : ''}
     <div class="flex gap-2 justify-center flex-wrap">
-      ${hasQrSource ? `<button data-act="download-qr" class="px-3 py-1.5 bg-sky-600 text-white rounded-lg text-xs font-medium">ดาวน์โหลด QR</button>` : ''}
-      ${promptpay ? `<button data-act="copy" data-value="${esc(promptpay)}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกพร้อมเพย์</button>` : ''}
-      ${state.config.bankAccountNo ? `<button data-act="copy" data-value="${esc(state.config.bankAccountNo)}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกเลขบัญชี</button>` : ''}
-      <button data-act="copy" data-value="${esc(displayAmt)}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกยอด</button>
-      ${hasQrSource ? `<button data-act="reload-qr" class="px-3 py-1 bg-amber-50 border border-amber-200 text-amber-800 rounded text-xs">วาด QR ใหม่</button>` : ''}
+      ${hasQrSource ? `<button type="button" data-act="download-qr" class="px-3 py-1.5 bg-sky-600 text-white rounded-lg text-xs font-medium">ดาวน์โหลด QR</button>` : ''}
+      ${promptpay ? `<button type="button" data-act="copy" data-value="${esc(promptpay)}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกพร้อมเพย์</button>` : ''}
+      ${state.config.bankAccountNo ? `<button type="button" data-act="copy" data-value="${esc(state.config.bankAccountNo)}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกเลขบัญชี</button>` : ''}
+      <button type="button" data-act="copy" data-value="${esc(displayAmt)}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกยอด</button>
+      ${hasQrSource ? `<button type="button" data-act="reload-qr" class="px-3 py-1 bg-amber-50 border border-amber-200 text-amber-800 rounded text-xs">วาด QR ใหม่</button>` : ''}
     </div>
-    <button data-act="check-payment" data-id="${esc(order.id)}" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold">ตรวจสอบการชำระเงิน</button>
-    <button data-act="switch-pay-method" data-id="${esc(order.id)}" data-method="cash" class="w-full py-2 rounded-xl bg-amber-100 border border-amber-300 text-amber-900 text-xs font-semibold">เปลี่ยนวิธีชำระเป็น: ชำระหน้าร้าน (เงินสด)</button>
-    <button data-act="close-qr" class="w-full py-2 rounded-xl bg-slate-100 text-sm">ปิด</button>
+    <button type="button" data-act="check-payment" data-id="${esc(order.id)}" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold">ตรวจสอบการชำระเงิน</button>
+    <button type="button" data-act="switch-pay-method" data-id="${esc(order.id)}" data-method="cash" class="w-full py-2 rounded-xl bg-amber-100 border border-amber-300 text-amber-900 text-xs font-semibold">เปลี่ยนวิธีชำระเป็น: ชำระหน้าร้าน (เงินสด)</button>
+    <button type="button" data-act="close-qr" class="w-full py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 active:scale-[0.99] text-slate-800 text-sm font-semibold">✕ ปิดหน้าต่าง QR</button>
   </div>`);
 
   if (hasQrSource) {
@@ -906,8 +1057,9 @@ async function checkPayment(orderId) {
       toast('ยืนยันการชำระเงินแล้ว', 'success');
       openReceipt(orderId);
     } else {
-      toast(result.status === 'expired'
-        ? 'หมดเวลาชำระเงินของออเดอร์นี้แล้ว'
+      if (result.order) saveSnapshot({ ...snap, ...result.order });
+      toast(result.status === 'cancelled' || result.status === 'expired'
+        ? 'ออเดอร์นี้ถูกยกเลิกหรือหมดเวลาชำระแล้ว'
         : 'ยังไม่พบยอดชำระ กรุณารอสักครู่หรือติดต่อพนักงาน', 'warn');
     }
   } catch (error) {
@@ -921,14 +1073,24 @@ function renderReceiptHtml(order) {
   const displayName = pickRealName([order.customerName, snap?.customerName, customerName]) || 'ลูกค้า';
   const addrText = String(order.customerAddress || snap?.customerAddress || customerAddress || '').trim();
   const phoneText = String(order.customerPhone || snap?.customerPhone || customerPhone || '').trim();
+  const isCancelled = order.status === 'cancelled';
+  const cancelInfo = isCancelled ? getOrderCancelInfo(order) : { reason: '', at: '' };
 
   return `<div class="space-y-3 text-slate-900">
     <div class="text-center border-b pb-3">
       <b class="text-lg">${esc(state.config.shopName || 'ร้านอาหาร')}</b>
       ${state.config.shopAddress ? `<div class="text-xs">${esc(state.config.shopAddress)}</div>` : ''}
       ${state.config.shopPhone ? `<div class="text-xs">${esc(state.config.shopPhone)}</div>` : ''}
-      <div class="text-xs font-semibold text-emerald-700 mt-1">ใบเสร็จ • คิว ${esc(order.queueNo)}</div>
+      <div class="text-xs font-semibold ${isCancelled ? 'text-rose-700' : 'text-emerald-700'} mt-1">
+        ใบเสร็จ • คิว ${esc(order.queueNo)}${isCancelled ? ' (ยกเลิกแล้ว)' : ''}
+      </div>
     </div>
+    ${isCancelled ? `
+      <div class="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs space-y-0.5">
+        <div><b>สถานะ:</b> ยกเลิกแล้ว</div>
+        <div><b>เหตุผลที่ยกเลิก:</b> ${esc(cancelInfo.reason || 'ไม่ระบุเหตุผล')}</div>
+        ${cancelInfo.at ? `<div class="text-[11px] text-rose-600">เวลาที่ยกเลิก: ${esc(cancelInfo.at)}</div>` : ''}
+      </div>` : ''}
     <div class="text-xs space-y-1 border-b pb-2">
       <div class="flex justify-between gap-2">
         <span><b>ลูกค้า:</b> ${esc(displayName)}</span>
@@ -945,7 +1107,10 @@ function renderReceiptHtml(order) {
     </tr>`).join('')}</tbody></table>
     ${Number(order.discount || 0) ? `<div class="flex justify-between text-xs"><span>ส่วนลด</span><span>-฿${money(order.discount)}</span></div>` : ''}
     <div class="flex justify-between font-bold border-t pt-2"><span>ยอดสุทธิ</span><span>฿${money(order.total)}</span></div>
-    <div class="flex justify-between text-xs"><span>${order.payStatus === 'paid' ? 'ชำระแล้ว' : 'รอชำระ'}</span><span>${order.payMethod === 'qr' ? 'QR/โอน' : 'ชำระหน้าร้าน (เงินสด)'}</span></div>
+    <div class="flex justify-between text-xs">
+      <span>${isCancelled ? 'ยกเลิกบิล' : (order.payStatus === 'paid' ? 'ชำระแล้ว' : 'รอชำระ')}</span>
+      <span>${order.payMethod === 'qr' ? 'QR/โอน' : 'ชำระหน้าร้าน (เงินสด)'}</span>
+    </div>
   </div>`;
 }
 
@@ -958,7 +1123,7 @@ function editReceiptCustomerModal(orderId) {
   const addrVal = live.customerAddress || snap.customerAddress || customerAddress || '';
 
   openModal(`<div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-3">
-    <div class="flex justify-between"><b>แก้ไขข้อมูลลูกค้าบนใบเสร็จ</b><button data-act="receipt" data-id="${esc(orderId)}">✕</button></div>
+    <div class="flex justify-between"><b>แก้ไขข้อมูลลูกค้าบนใบเสร็จ</b><button data-act="receipt" data-id="${esc(orderId)}" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500">✕</button></div>
     <div>
       <label class="block text-xs mb-1">ชื่อผู้สั่ง</label>
       <input id="editRcptName" value="${esc(nameVal)}" class="w-full border rounded-xl p-2 text-sm" placeholder="ชื่อ-นามสกุล">
@@ -1067,7 +1232,7 @@ async function openReceipt(orderId) {
   }
   if (!order) return;
 
-  const canSwitchToQr = !staffUnlocked && order.payStatus !== 'paid' && order.status !== 'picked_up' && order.payMethod !== 'qr';
+  const canSwitchToQr = !staffUnlocked && order.payStatus !== 'paid' && order.status !== 'picked_up' && order.status !== 'cancelled' && order.payMethod !== 'qr';
   const canEditCustomer = Boolean(!staffUnlocked && snap?.customerToken);
   const receipt = renderReceiptHtml(order);
 
@@ -1086,7 +1251,7 @@ async function openReceipt(orderId) {
 
 function staffView() {
   const orders = state.orders || [];
-  const paid = orders.filter(o => o.payStatus === 'paid');
+  const paid = orders.filter(o => o.payStatus === 'paid' && o.status !== 'cancelled');
   const total = paid.reduce((s,o) => s + Number(o.total || 0), 0);
   const pending = orders.filter(o => ['pending_payment','pending_cash'].includes(o.status)).length;
   const cooking = orders.filter(o => o.status === 'cooking').length;
@@ -1096,7 +1261,7 @@ function staffView() {
     if (staffOrderFilter === 'pending') return ['pending_payment','pending_cash'].includes(o.status);
     if (staffOrderFilter === 'cooking') return o.status === 'cooking';
     if (staffOrderFilter === 'ready') return o.status === 'ready';
-    if (staffOrderFilter === 'active') return o.status !== 'picked_up';
+    if (staffOrderFilter === 'active') return !['picked_up','cancelled'].includes(o.status);
     return true;
   });
 
@@ -1110,11 +1275,15 @@ function staffView() {
         .map(([id,label]) => `<button data-act="staff-filter" data-id="${id}" class="px-3 py-1.5 rounded-full text-xs ${staffOrderFilter===id?'bg-slate-900 text-white':'bg-white border'}">${label}</button>`).join('')}
     </div>
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-      ${filtered.map(order => `<article class="bg-white p-4 rounded-2xl border shadow-sm space-y-3">
+      ${filtered.map(order => {
+        const isCancelled = order.status === 'cancelled';
+        const cancelInfo = isCancelled ? getOrderCancelInfo(order) : { reason: '' };
+        return `<article class="bg-white p-4 rounded-2xl border shadow-sm space-y-3 ${isCancelled ? 'border-rose-200 bg-rose-50/30' : ''}">
         <div class="flex justify-between border-b pb-2">
           <div><b class="text-lg">${esc(order.queueNo)}</b> <span class="text-xs">${esc(order.customerName || '')}</span></div>
-          <span class="text-xs">${order.payStatus === 'paid' ? 'ชำระแล้ว' : 'ยังไม่ชำระ'}</span>
+          <span class="text-xs">${isCancelled ? 'ยกเลิกแล้ว' : (order.payStatus === 'paid' ? 'ชำระแล้ว' : 'ยังไม่ชำระ')}</span>
         </div>
+        ${isCancelled ? `<div class="text-xs text-rose-700 bg-rose-50 border border-rose-200 p-2 rounded-lg"><b>เหตุผลที่ยกเลิก:</b> ${esc(cancelInfo.reason || 'ไม่ระบุเหตุผล')}</div>` : ''}
         ${(order.customerPhone || order.customerAddress) ? `<div class="text-[11px] text-slate-600 bg-slate-50 p-2 rounded-lg space-y-0.5">
           ${order.customerPhone ? `<div>โทร: ${esc(order.customerPhone)}</div>` : ''}
           ${order.customerAddress ? `<div>ที่อยู่: ${esc(order.customerAddress)}</div>` : ''}
@@ -1127,13 +1296,14 @@ function staffView() {
         </div>`).join('')}</div>
         <div class="flex justify-between text-xs border-t pt-2"><span>${statusText(order.status)}</span><b>฿${money(order.total)}</b></div>
         <div class="flex flex-wrap gap-1.5">
-          ${order.payStatus !== 'paid' ? `<button data-act="confirm-payment" data-id="${esc(order.id)}" class="px-2 py-1 rounded bg-emerald-600 text-white text-xs">รับเงิน & ปรุง</button>` : ''}
+          ${!isCancelled && order.payStatus !== 'paid' ? `<button data-act="confirm-payment" data-id="${esc(order.id)}" class="px-2 py-1 rounded bg-emerald-600 text-white text-xs">รับเงิน & ปรุง</button>` : ''}
           ${order.status === 'cooking' ? `<button data-act="status" data-id="${esc(order.id)}" data-status="ready" class="px-2 py-1 rounded bg-sky-600 text-white text-xs">พร้อมเสิร์ฟ</button>` : ''}
           ${order.status === 'ready' ? `<button data-act="status" data-id="${esc(order.id)}" data-status="picked_up" class="px-2 py-1 rounded bg-slate-800 text-white text-xs">รับแล้ว</button>` : ''}
           <button data-act="receipt" data-id="${esc(order.id)}" class="px-2 py-1 rounded bg-slate-100 text-xs">ใบเสร็จ</button>
-          <button data-act="cancel-order" data-id="${esc(order.id)}" class="px-2 py-1 rounded bg-rose-50 text-rose-700 text-xs">ยกเลิก</button>
+          ${!isCancelled && order.status !== 'picked_up' ? `<button data-act="cancel-order" data-id="${esc(order.id)}" class="px-2 py-1 rounded bg-rose-50 text-rose-700 text-xs">ยกเลิก</button>` : ''}
         </div>
-      </article>`).join('') || '<div class="bg-white p-8 rounded-xl text-center text-slate-500">ไม่พบออเดอร์</div>'}
+      </article>`;
+      }).join('') || '<div class="bg-white p-8 rounded-xl text-center text-slate-500">ไม่พบออเดอร์</div>'}
     </div>
   </div>`;
 }
@@ -1309,7 +1479,7 @@ function menuForm(id='') {
   const menu = state.menu.find(m=>String(m.id)===String(id)) || {};
   const custom = (menu.customAddons || []).map(a=>`${a.label}:${Math.round(Number(a.price||0))}`).join(', ');
   openModal(`<div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-3 max-h-[90vh] overflow-y-auto">
-    <div class="flex justify-between"><b>${menu.id?'แก้ไขเมนู':'เพิ่มเมนู'}</b><button data-act="close">✕</button></div>
+    <div class="flex justify-between items-center"><b>${menu.id?'แก้ไขเมนู':'เพิ่มเมนู'}</b><button data-act="close" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500">✕</button></div>
     <input id="mfName" value="${esc(menu.name||'')}" class="w-full border rounded p-2 text-sm" placeholder="ชื่อเมนู">
     <div class="grid grid-cols-2 gap-2">
       <input id="mfPrice" type="number" step="1" value="${Math.round(Number(menu.price??60))}" class="border rounded p-2 text-sm" placeholder="ราคา">
@@ -1341,7 +1511,7 @@ function parseCustomAddons(text) {
 
 function settingsView() {
   const cfg = state.config || {};
-  const paid = state.orders.filter(o=>o.payStatus==='paid' && !o.shiftId);
+  const paid = state.orders.filter(o=>o.payStatus==='paid' && o.status!=='cancelled' && !o.shiftId);
   const qr = paid.filter(o=>o.payMethod==='qr').reduce((s,o)=>s+Number(o.total||0),0);
   const cash = paid.filter(o=>o.payMethod!=='qr').reduce((s,o)=>s+Number(o.total||0),0);
 
@@ -1422,6 +1592,10 @@ document.addEventListener('click', async event => {
     if (action === 'lock') return lockStaff();
     if (action === 'close') { render(); return closeModal(); }
     if (action === 'close-qr') { activeQrPaymentModal=null; closeModal(); return render(); }
+    if (action === 'dismiss-my-order') {
+      removeSnapshotOrder(id);
+      return render();
+    }
     if (action === 'customer-info') return customerInfoModal();
     if (action === 'search-toggle') {
       searchQuery = searchQuery ? '' : ' ';
@@ -1541,7 +1715,6 @@ document.addEventListener('click', async event => {
           }
         });
         clearCartState();
-        render();
         if (result.order) {
           saveSnapshot({
             ...result.order,
@@ -1549,6 +1722,9 @@ document.addEventListener('click', async event => {
             customerPhone: phone,
             customerAddress: address
           });
+        }
+        render();
+        if (result.order) {
           if (pay==='qr') {
             openQr(result.order);
           } else {
