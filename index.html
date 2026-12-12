@@ -122,6 +122,20 @@ function money(value) {
   if (!Number.isFinite(n)) return '0';
   return String(Math.round(n));
 }
+function payAmountText(value) {
+  const n = Number(value || 0);
+  if (!Number.isFinite(n) || n <= 0) return '0';
+  const rounded = Math.round(n * 100) / 100;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2);
+}
+function qrTransferAmount(order) {
+  const base = Math.round(Number(order?.total || 0));
+  const adj = Number(order?.qrAdjustment || 0);
+  if (Number.isFinite(adj) && adj > 0 && adj < 1) {
+    return Math.round((base + adj) * 100) / 100;
+  }
+  return base;
+}
 function toast(message, type='info') {
   const box = document.getElementById('toastContainer');
   const el = document.createElement('div');
@@ -689,7 +703,7 @@ function downloadQrImage(order) {
     const dataUrl = canvas.toDataURL('image/png');
     const link = document.createElement('a');
     const queueLabel = String(order?.queueNo || 'order').replace(/[^a-zA-Z0-9ก-๙_-]/g, '');
-    const amtLabel = Math.round(Number(order?.total || 0));
+    const amtLabel = payAmountText(qrTransferAmount(order));
     link.download = `qr-${queueLabel}-${amtLabel}baht.png`;
     link.href = dataUrl;
     document.body.appendChild(link);
@@ -708,9 +722,12 @@ function openQr(order) {
   const expiresAt = createdMs + 5 * 60 * 1000;
   activeQrPaymentModal = { id:order.id, expires:Math.max(Date.now() + 5000, expiresAt), order };
 
-  const amount = Math.round(Number(order.total || 0));
+  const baseAmount = Math.round(Number(order.total || 0));
+  const transferAmount = qrTransferAmount(order);
+  const hasPenny = transferAmount !== baseAmount;
+  const displayAmt = payAmountText(transferAmount);
   const promptpay = state.config.promptpayId || '';
-  const payload = promptPayPayload(promptpay, amount);
+  const payload = promptPayPayload(promptpay, transferAmount);
   const hasQrSource = Boolean(payload || state.config.qrImageUrl);
 
   openModal(`<div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-3 text-center">
@@ -718,29 +735,65 @@ function openQr(order) {
       <b>ชำระเงินคิว ${esc(order.queueNo)}</b>
       <button data-act="close-qr" class="px-2 py-1 text-slate-500">✕</button>
     </div>
-    <div class="text-2xl font-bold text-emerald-700">฿${money(amount)}</div>
+    <div class="text-2xl font-bold text-emerald-700">฿${esc(displayAmt)}</div>
+    ${hasPenny ? `<div class="text-[11px] text-slate-500">ยอดอาหาร ฿${money(baseAmount)} • เศษตรวจสอบยอดโอนไม่ซ้ำคิวอื่น</div>` : ''}
+    <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs text-left leading-relaxed">
+      <b>แจ้งเตือนการชำระเงิน:</b> หากลูกค้าเลือกจ่ายผ่าน QR Code ทางร้านขออนุญาตสุ่มปัดเศษสตางค์เพื่อใช้แยกและตรวจสอบยอดโอนไม่ให้ซ้ำกับคิวอื่น หากลูกค้าไม่สะดวกโอนตามยอดเศษ สามารถเปลี่ยนวิธีชำระเป็น <b>ชำระหน้าร้าน (เงินสด)</b> ได้ทันทีครับ
+    </div>
     <div id="qrCountdown" class="text-xs font-medium text-amber-700">เวลาชำระ 05:00</div>
     <div class="w-48 h-48 mx-auto border rounded-xl flex items-center justify-center overflow-hidden bg-white">
       ${hasQrSource
         ? `<canvas id="qrCanvasEl" width="192" height="192" class="w-48 h-48"></canvas>`
         : '<div class="p-3 text-xs text-slate-500">ยังไม่ได้ตั้งค่าพร้อมเพย์หรือ QR สำรอง<br>กรุณาโอนตามเลขบัญชีหรือแจ้งพนักงาน</div>'}
     </div>
-    <p class="text-[11px] text-slate-500">สแกนแล้วแอปจะขึ้นยอดเงินให้อัตโนมัติ ทางร้านเริ่มปรุงหลังยืนยันยอดครับ</p>
+    <p class="text-[11px] text-slate-500">กรุณาโอนให้ตรงกับยอด <b>฿${esc(displayAmt)}</b> ระบบจะอัปเดตสถานะให้อัตโนมัติและเริ่มปรุงเมื่อยืนยันยอดแล้วครับ</p>
     ${promptpay ? `<div class="text-xs text-slate-600">พร้อมเพย์: ${esc(promptpay)}</div>` : ''}
     ${state.config.bankAccountNo ? `<div class="text-xs text-slate-600">${esc(state.config.bankName || '')}: ${esc(state.config.bankAccountNo)}</div>` : ''}
     <div class="flex gap-2 justify-center flex-wrap">
       ${hasQrSource ? `<button data-act="download-qr" class="px-3 py-1.5 bg-sky-600 text-white rounded-lg text-xs font-medium">ดาวน์โหลด QR</button>` : ''}
       ${promptpay ? `<button data-act="copy" data-value="${esc(promptpay)}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกพร้อมเพย์</button>` : ''}
       ${state.config.bankAccountNo ? `<button data-act="copy" data-value="${esc(state.config.bankAccountNo)}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกเลขบัญชี</button>` : ''}
-      <button data-act="copy" data-value="${amount}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกยอด</button>
+      <button data-act="copy" data-value="${esc(displayAmt)}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกยอด</button>
       ${hasQrSource ? `<button data-act="reload-qr" class="px-3 py-1 bg-amber-50 border border-amber-200 text-amber-800 rounded text-xs">วาด QR ใหม่</button>` : ''}
     </div>
     <button data-act="check-payment" data-id="${esc(order.id)}" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold">ตรวจสอบการชำระเงิน</button>
+    <button data-act="switch-pay-method" data-id="${esc(order.id)}" data-method="cash" class="w-full py-2 rounded-xl bg-amber-100 border border-amber-300 text-amber-900 text-xs font-semibold">เปลี่ยนวิธีชำระเป็น: ชำระหน้าร้าน (เงินสด)</button>
     <button data-act="close-qr" class="w-full py-2 rounded-xl bg-slate-100 text-sm">ปิด</button>
   </div>`);
 
   if (hasQrSource) {
     drawQrToCanvas('qrCanvasEl', payload, state.config.qrImageUrl || '');
+  }
+}
+
+async function switchPaymentMethod(orderId, nextMethod) {
+  const snap = getSnapshot(orderId);
+  if (!snap?.customerToken) {
+    toast('ไม่พบ token ของบิลนี้ จึงเปลี่ยนวิธีชำระไม่ได้', 'error');
+    return;
+  }
+  try {
+    const result = await postApi({
+      action: 'switchPaymentMethod',
+      orderId,
+      customerToken: snap.customerToken,
+      payMethod: nextMethod
+    }, 'กำลังเปลี่ยนวิธีชำระเงิน...');
+
+    const updated = { ...snap, ...(result.order || {}) };
+    saveSnapshot(updated);
+    activeQrPaymentModal = null;
+    closeModal();
+    render();
+
+    if (nextMethod === 'cash') {
+      toast(`เปลี่ยนเป็นชำระหน้าร้านแล้ว (คิว ${updated.queueNo})`, 'success');
+      openReceipt(orderId);
+    } else {
+      openQr(updated);
+    }
+  } catch (error) {
+    toast(error.message || 'เปลี่ยนวิธีชำระเงินไม่สำเร็จ', 'error');
   }
 }
 
@@ -802,6 +855,7 @@ async function openReceipt(orderId) {
   if (!order) return;
 
   const items = Array.isArray(order.items) ? order.items : [];
+  const canSwitchToQr = !staffUnlocked && order.payStatus !== 'paid' && order.status !== 'picked_up' && order.payMethod !== 'qr';
   const receipt = `<div class="space-y-3 text-slate-900">
     <div class="text-center border-b pb-3">
       <b class="text-lg">${esc(state.config.shopName || 'ร้านอาหาร')}</b>
@@ -818,7 +872,7 @@ async function openReceipt(orderId) {
     </tr>`).join('')}</tbody></table>
     ${Number(order.discount || 0) ? `<div class="flex justify-between text-xs"><span>ส่วนลด</span><span>-฿${money(order.discount)}</span></div>` : ''}
     <div class="flex justify-between font-bold border-t pt-2"><span>ยอดสุทธิ</span><span>฿${money(order.total)}</span></div>
-    <div class="flex justify-between text-xs"><span>${order.payStatus === 'paid' ? 'ชำระแล้ว' : 'รอชำระ'}</span><span>${order.payMethod === 'qr' ? 'QR/โอน' : 'เงินสด'}</span></div>
+    <div class="flex justify-between text-xs"><span>${order.payStatus === 'paid' ? 'ชำระแล้ว' : 'รอชำระ'}</span><span>${order.payMethod === 'qr' ? 'QR/โอน' : 'ชำระหน้าร้าน (เงินสด)'}</span></div>
   </div>`;
 
   document.getElementById('receiptPrintArea').innerHTML = receipt;
@@ -829,6 +883,7 @@ async function openReceipt(orderId) {
       <button data-act="print-thermal" class="py-2 px-3 rounded-xl bg-slate-800 text-white text-xs">80mm</button>
       <button data-act="close" class="px-3 rounded-xl bg-slate-100 text-sm">ปิด</button>
     </div>
+    ${canSwitchToQr ? `<button data-act="switch-pay-method" data-id="${esc(order.id)}" data-method="qr" class="w-full py-2 rounded-xl bg-sky-50 border border-sky-200 text-sky-800 text-xs font-semibold">เปลี่ยนวิธีชำระเป็น: สแกน QR / โอน</button>` : ''}
   </div>`);
 }
 
@@ -1183,8 +1238,7 @@ document.addEventListener('click', async event => {
     if (action === 'reload-qr') {
       const currentId = activeQrPaymentModal?.id;
       const order = activeQrPaymentModal?.order || state.orders.find(o=>o.id===currentId) || getSnapshot(currentId);
-      const amount = Math.round(Number(order?.total || 0));
-      const payload = promptPayPayload(state.config.promptpayId || '', amount);
+      const payload = promptPayPayload(state.config.promptpayId || '', qrTransferAmount(order));
       drawQrToCanvas('qrCanvasEl', payload, state.config.qrImageUrl || '');
       toast('วาด QR ใหม่แล้ว', 'info');
       return;
@@ -1193,6 +1247,9 @@ document.addEventListener('click', async event => {
       try { await navigator.clipboard.writeText(button.dataset.value || ''); toast('คัดลอกแล้ว','success'); }
       catch (_) { toast('คัดลอกไม่สำเร็จ','warn'); }
       return;
+    }
+    if (action === 'switch-pay-method') {
+      return switchPaymentMethod(id, button.dataset.method || 'cash');
     }
     if (action === 'check-payment') return checkPayment(id);
     if (action === 'modal-qty') {
