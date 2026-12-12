@@ -332,7 +332,7 @@ function getCustomerOrdersToDisplay() {
         cancelledAt: cancelInfo.at
       };
     })
-    .filter(o => o.status !== 'picked_up')
+    .filter(o => o.status !== 'cancelled')
     .sort((a, b) => {
       const qa = queueSortValue(a.queueNo);
       const qb = queueSortValue(b.queueNo);
@@ -616,6 +616,7 @@ function getOrderCancelInfo(order) {
 
 function openMyBillsModal() {
   const myOrders = getCustomerOrdersToDisplay();
+  const activeOrders = myOrders.filter(o => !['picked_up','cancelled'].includes(o.status));
   const combinedTotal = myOrders
     .filter(o => o.status !== 'cancelled')
     .reduce((s, o) => s + Number(o.total || 0), 0);
@@ -623,35 +624,36 @@ function openMyBillsModal() {
   openModal(`<div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-3 max-h-[90vh] overflow-y-auto">
     <div class="flex justify-between items-center border-b pb-2.5">
       <div>
-        <b class="text-sm">🧾 บิลของฉัน (${myOrders.length} รอบ)</b>
+        <b class="text-sm">🧾 บิลของฉัน (${myOrders.length} บิล)</b>
         <div class="text-xs text-emerald-700 font-semibold">ยอดรวมสุทธิ ฿${money(combinedTotal)}</div>
       </div>
       <button data-act="close" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500">✕</button>
     </div>
-    <div class="text-[11px] text-slate-500">แต่ละรอบแยกคิวและรอตามลำดับคิวจริง</div>
+    <div class="text-[11px] text-slate-500">แต่ละรอบแยกคิวและรอตามลำดับคิวจริง (รับอาหารแล้วก็ยังกดดูบิลและใบเสร็จรวมได้)</div>
     ${myOrders.length ? `
       <div class="space-y-2">
         ${myOrders.map(ord => {
           const isCancelled = ord.status === 'cancelled';
+          const isPickedUp = ord.status === 'picked_up';
           const cancelInfo = isCancelled ? getOrderCancelInfo(ord) : { reason: '', at: '' };
           return `
             <div class="p-3 rounded-xl border flex justify-between items-start gap-2 ${
-              isCancelled ? 'bg-rose-50/80 border-rose-200' : 'bg-emerald-50 border-emerald-200'
+              isCancelled ? 'bg-rose-50/80 border-rose-200' : (isPickedUp ? 'bg-slate-50 border-slate-200' : 'bg-emerald-50 border-emerald-200')
             }">
               <div class="text-sm space-y-0.5">
                 <div class="flex items-center gap-2 flex-wrap">
                   <b>คิว ${esc(ord.queueNo || '')}</b>
-                  <span class="text-xs ${isCancelled ? 'text-rose-700 font-semibold' : 'text-emerald-800'}">
+                  <span class="text-xs ${isCancelled ? 'text-rose-700 font-semibold' : (isPickedUp ? 'text-slate-600' : 'text-emerald-800')}">
                     ${statusText(ord.status)} • ฿${money(ord.total)}
                   </span>
                 </div>
                 ${isCancelled ? `<div class="text-xs text-rose-700"><b>เหตุผลที่ยกเลิก:</b> ${esc(cancelInfo.reason || 'ไม่ระบุเหตุผล')}</div>` : ''}
               </div>
               <div class="flex gap-1 shrink-0 items-center">
-                ${!isCancelled && ord.payMethod === 'qr' && ord.payStatus !== 'paid'
+                ${!isCancelled && !isPickedUp && ord.payMethod === 'qr' && ord.payStatus !== 'paid'
                   ? `<button data-act="qr" data-id="${esc(ord.id)}" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-medium">ดู QR</button>` : ''}
                 <button data-act="receipt" data-id="${esc(ord.id)}" class="px-2.5 py-1.5 rounded-lg bg-white border text-xs font-medium">ดูบิล</button>
-                ${isCancelled ? `<button data-act="dismiss-my-order" data-id="${esc(ord.id)}" class="px-2 py-1.5 rounded-lg text-rose-600 hover:bg-rose-100 text-xs" title="ซ่อนบิลนี้">✕</button>` : ''}
+                <button data-act="dismiss-my-order" data-id="${esc(ord.id)}" class="px-2 py-1.5 rounded-lg text-slate-500 hover:bg-slate-200/70 text-xs" title="ซ่อนบิลนี้">✕</button>
               </div>
             </div>`;
         }).join('')}
@@ -659,7 +661,7 @@ function openMyBillsModal() {
       <button data-act="combined-receipt" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold">
         ดูใบเสร็จรวมทั้งหมด
       </button>
-    ` : '<div class="p-6 text-center text-xs text-slate-400">ยังไม่มีบิลค้างอยู่</div>'}
+    ` : `<div class="p-6 text-center text-xs text-slate-400">${activeOrders.length ? '' : 'ยังไม่มีบิล'}</div>`}
   </div>`);
 }
 
@@ -1317,8 +1319,8 @@ async function openReceipt(orderId) {
       ...snap,
       ...order,
       customerName: pickRealName([order?.customerName, snap.customerName, customerName]) || 'ลูกค้า',
-      customerAddress: order?.customerAddress || snap.customerAddress || customerAddress || '',
-      customerPhone: order?.customerPhone || snap.customerPhone || customerPhone || ''
+      customerAddress: order?.customerAddress || snap?.customerAddress || customerAddress || '',
+      customerPhone: order?.customerPhone || snap?.customerPhone || customerPhone || ''
     };
   } else {
     if (!snap?.customerToken) {
