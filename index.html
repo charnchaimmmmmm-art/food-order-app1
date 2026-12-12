@@ -53,21 +53,29 @@
 <script>
 'use strict';
 
-const DEFAULT_APPS_SCRIPT_URL =
-  'https://script.google.com/macros/s/AKfycbxycC4M3ZIHLZXiVNPZuTyTbJzTaQ0yxybgfKNeTg3TE2Hckn1vyHvTg39dokPKnUmk0g/exec';
+/**
+ * ตั้งค่าหลักของหน้าเว็บ (แก้ตรงนี้เมื่อส่งมอบให้แต่ละร้าน)
+ * - appsScriptUrl: URL ของ Google Apps Script Web App (/exec)
+ * - shopName: ชื่อร้านตั้งต้นก่อนโหลดข้อมูลจากชีต
+ * - allowUrlApiOverride: อนุญาตให้ระบุ ?api= ในลิงก์หรือไม่ (แนะนำเปิดเฉพาะตอนทดสอบ/ติดตั้ง)
+ */
+const CLIENT_CONFIG = Object.freeze({
+  appsScriptUrl: 'https://script.google.com/macros/s/AKfycbxycC4M3ZIHLZXiVNPZuTyTbJzTaQ0yxybgfKNeTg3TE2Hckn1vyHvTg39dokPKnUmk0g/exec',
+  shopName: 'ครัวป่า ณ แอนฟิลด์',
+  allowUrlApiOverride: true,
+  refreshIntervalMs: 20000
+});
 
 const STORAGE = {
-  api: 'thai_food_api_url_v4',
-  unlocked: 'thai_food_staff_unlocked_v4',
-  pin: 'thai_food_staff_pin_v4',
-  role: 'thai_food_staff_role_v4',
-  tab: 'thai_food_active_tab_v4',
-  sound: 'thai_food_sound_enabled_v4',
-  orderId: 'thai_food_customer_order_id_v4',
-  orderData: 'thai_food_customer_order_data_v4',
-  ordersHistory: 'thai_food_customer_orders_history_v4',
-  customerProfile: 'thai_food_customer_profile_v4',
-  pendingIdem: 'thai_food_pending_idempotency_v4'
+  api: 'thai_food_api_url_v5',
+  role: 'thai_food_staff_role_v5',
+  tab: 'thai_food_active_tab_v5',
+  sound: 'thai_food_sound_enabled_v5',
+  orderId: 'thai_food_customer_order_id_v5',
+  orderData: 'thai_food_customer_order_data_v5',
+  ordersHistory: 'thai_food_customer_orders_history_v5',
+  customerProfile: 'thai_food_customer_profile_v5',
+  pendingIdem: 'thai_food_pending_idempotency_v5'
 };
 
 const FOOD_PRESET_IMAGES = [
@@ -81,10 +89,14 @@ const FOOD_PRESET_IMAGES = [
 
 const MAX_QTY = 15;
 const MAX_SAVED_CUSTOMER_ORDERS = 20;
+const MAX_SHEET_IMAGE_CHARS = 45000;
+
+// เก็บ PIN ไว้เฉพาะในหน่วยความจำชั่วคราวของแท็บ ไม่เขียนลง storage
+let runtimeStaffPin = '';
 let soundEnabled = localStorage.getItem(STORAGE.sound) !== '0';
-let staffUnlocked = sessionStorage.getItem(STORAGE.unlocked) === '1';
-let staffRole = sessionStorage.getItem(STORAGE.role) || '';
-let activeTab = localStorage.getItem(STORAGE.tab) || 'customer';
+let staffRole = '';
+let staffUnlocked = false;
+let activeTab = 'customer';
 let isLoadingData = true;
 let isSubmittingOrder = false;
 let inflightRequests = 0;
@@ -95,7 +107,7 @@ let isSyncingCustomerOrders = false;
 
 let state = {
   config: {
-    shopName: 'ครัวป่า ณ แอนฟิลด์',
+    shopName: CLIENT_CONFIG.shopName,
     spicyEnabled: true,
     spicyOptions: ['ไม่เผ็ด','เผ็ดน้อย','เผ็ดกลาง','เผ็ดมาก']
   },
@@ -108,6 +120,122 @@ let state = {
   shiftReports: [],
   cancelledOrders: []
 };
+
+function sanitizeUrl(rawUrl) {
+  const val = String(rawUrl || '').trim();
+  if (!val) return '';
+  if (/^https:\/\//i.test(val) || /^http:\/\//i.test(val)) return val;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(val)) return val;
+  return '';
+}
+
+function getQueryApiUrl() {
+  if (!CLIENT_CONFIG.allowUrlApiOverride) return '';
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const candidate = String(params.get('api') || '').trim();
+    if (/^https:\/\/script\.google\.com\/macros\/s\/[a-zA-Z0-9_-]+\/exec$/i.test(candidate)) {
+      localStorage.setItem(STORAGE.api, candidate);
+      return candidate;
+    }
+  } catch (_) {}
+  return '';
+}
+
+function apiUrl() {
+  const fromQuery = getQueryApiUrl();
+  if (fromQuery) return fromQuery;
+  const saved = String(localStorage.getItem(STORAGE.api) || '').trim();
+  if (/^https:\/\/script\.google\.com\//i.test(saved)) return saved;
+  return CLIENT_CONFIG.appsScriptUrl.trim();
+}
+
+function sessionPin() {
+  return runtimeStaffPin;
+}
+
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({
+    '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+  })[ch]);
+}
+
+function money(value) {
+  const n = Number(value || 0);
+  if (!Number.isFinite(n)) return '0';
+  return String(Math.round(n));
+}
+
+function payAmountText(value) {
+  const n = Number(value || 0);
+  if (!Number.isFinite(n) || n <= 0) return '0';
+  const rounded = Math.round(n * 100) / 100;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2);
+}
+
+function qrTransferAmount(order) {
+  const base = Math.round(Number(order?.total || 0));
+  const adj = Number(order?.qrAdjustment || 0);
+  if (Number.isFinite(adj) && adj > 0 && adj < 1) {
+    return Math.round((base + adj) * 100) / 100;
+  }
+  return base;
+}
+
+function toast(message, type='info') {
+  const box = document.getElementById('toastContainer');
+  const el = document.createElement('div');
+  const colors = {
+    info:'bg-slate-900', success:'bg-emerald-600',
+    warn:'bg-amber-600', error:'bg-rose-600'
+  };
+  el.className = `px-4 py-2.5 rounded-xl shadow-lg text-sm text-white ${colors[type] || colors.info}`;
+  el.textContent = message;
+  box.appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+}
+
+function isModalOpen() {
+  const modal = document.getElementById('modalRoot');
+  return Boolean(modal && !modal.classList.contains('hidden'));
+}
+
+function openModal(html) {
+  const modal = document.getElementById('modalRoot');
+  modal.innerHTML = html;
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+}
+
+function closeModal() {
+  const modal = document.getElementById('modalRoot');
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+  modal.innerHTML = '';
+}
+
+function openLoadingModal(title='กำลังประมวลผล...', detail='กรุณารอสักครู่ อย่ากดปุ่มซ้ำ') {
+  inflightRequests++;
+  const box = document.getElementById('loadingModalRoot');
+  const shop = esc(state.config.shopName || CLIENT_CONFIG.shopName);
+  box.innerHTML = `<div class="bg-white rounded-2xl max-w-xs w-full p-6 text-center space-y-3 shadow-2xl border border-slate-100">
+    <div class="w-10 h-10 mx-auto border-4 border-emerald-600 border-t-transparent rounded-full animate-spin"></div>
+    <div class="text-xs font-medium text-emerald-700">${shop}</div>
+    <div class="text-base font-bold text-slate-900">${esc(title)}</div>
+    <p class="text-xs text-slate-500">${esc(detail)}</p>
+  </div>`;
+  box.classList.remove('hidden');
+  box.classList.add('flex');
+}
+
+function closeLoadingModal(force=false) {
+  inflightRequests = force ? 0 : Math.max(0, inflightRequests - 1);
+  if (inflightRequests > 0) return;
+  const box = document.getElementById('loadingModalRoot');
+  box.classList.add('hidden');
+  box.classList.remove('flex');
+  box.innerHTML = '';
+}
 
 function loadSavedCustomerProfile() {
   try {
@@ -160,86 +288,6 @@ let activeQrPaymentModal = null;
 let audioCtx = null;
 let lastOrderCount = -1;
 
-function apiUrl() {
-  return (localStorage.getItem(STORAGE.api) || DEFAULT_APPS_SCRIPT_URL).trim();
-}
-function staffPin() {
-  return sessionStorage.getItem(STORAGE.pin) || '';
-}
-function esc(value) {
-  return String(value ?? '').replace(/[&<>"']/g, ch => ({
-    '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
-  })[ch]);
-}
-function money(value) {
-  const n = Number(value || 0);
-  if (!Number.isFinite(n)) return '0';
-  return String(Math.round(n));
-}
-function payAmountText(value) {
-  const n = Number(value || 0);
-  if (!Number.isFinite(n) || n <= 0) return '0';
-  const rounded = Math.round(n * 100) / 100;
-  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2);
-}
-function qrTransferAmount(order) {
-  const base = Math.round(Number(order?.total || 0));
-  const adj = Number(order?.qrAdjustment || 0);
-  if (Number.isFinite(adj) && adj > 0 && adj < 1) {
-    return Math.round((base + adj) * 100) / 100;
-  }
-  return base;
-}
-function toast(message, type='info') {
-  const box = document.getElementById('toastContainer');
-  const el = document.createElement('div');
-  const colors = {
-    info:'bg-slate-900', success:'bg-emerald-600',
-    warn:'bg-amber-600', error:'bg-rose-600'
-  };
-  el.className = `px-4 py-2.5 rounded-xl shadow-lg text-sm text-white ${colors[type] || colors.info}`;
-  el.textContent = message;
-  box.appendChild(el);
-  setTimeout(() => el.remove(), 3000);
-}
-function isModalOpen() {
-  const modal = document.getElementById('modalRoot');
-  return Boolean(modal && !modal.classList.contains('hidden'));
-}
-function openModal(html) {
-  const modal = document.getElementById('modalRoot');
-  modal.innerHTML = html;
-  modal.classList.remove('hidden');
-  modal.classList.add('flex');
-}
-function closeModal() {
-  const modal = document.getElementById('modalRoot');
-  modal.classList.add('hidden');
-  modal.classList.remove('flex');
-  modal.innerHTML = '';
-}
-function openLoadingModal(title='กำลังประมวลผล...', detail='กรุณารอสักครู่ อย่ากดปุ่มซ้ำ') {
-  inflightRequests++;
-  const box = document.getElementById('loadingModalRoot');
-  const shop = esc(state.config.shopName || 'ครัวป่า ณ แอนฟิลด์');
-  box.innerHTML = `<div class="bg-white rounded-2xl max-w-xs w-full p-6 text-center space-y-3 shadow-2xl border border-slate-100">
-    <div class="w-10 h-10 mx-auto border-4 border-emerald-600 border-t-transparent rounded-full animate-spin"></div>
-    <div class="text-xs font-medium text-emerald-700">${shop}</div>
-    <div class="text-base font-bold text-slate-900">${esc(title)}</div>
-    <p class="text-xs text-slate-500">${esc(detail)}</p>
-  </div>`;
-  box.classList.remove('hidden');
-  box.classList.add('flex');
-}
-function closeLoadingModal(force=false) {
-  inflightRequests = force ? 0 : Math.max(0, inflightRequests - 1);
-  if (inflightRequests > 0) return;
-  const box = document.getElementById('loadingModalRoot');
-  box.classList.add('hidden');
-  box.classList.remove('flex');
-  box.innerHTML = '';
-}
-
 /* ----------------------------- Idempotency Key ----------------------------- */
 
 function cartFingerprint(items, payMethod) {
@@ -258,9 +306,7 @@ function getOrCreateIdempotencyKey(items, payMethod) {
   const fp = cartFingerprint(items, payMethod);
   try {
     const saved = JSON.parse(sessionStorage.getItem(STORAGE.pendingIdem) || 'null');
-    if (saved && saved.fp === fp && saved.key) {
-      return saved.key;
-    }
+    if (saved && saved.fp === fp && saved.key) return saved.key;
   } catch (_) {}
   const key = 'idem_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10);
   try {
@@ -331,13 +377,7 @@ function saveSnapshot(order) {
     customerAddress: String(order.customerAddress || prev.customerAddress || customerAddress || '').trim(),
     customerPhone: String(order.customerPhone || prev.customerPhone || customerPhone || '').trim()
   };
-
-  const nextList = [merged, ...list.filter(x => x.id !== order.id)];
-  try {
-    writeCustomerHistoryList(nextList);
-  } catch (_) {
-    toast('บันทึกข้อมูลคิวในเครื่องไม่ได้ กรุณาเก็บข้อมูลบิลไว้', 'warn');
-  }
+  writeCustomerHistoryList([merged, ...list.filter(x => x.id !== order.id)]);
 }
 
 function removeSnapshotOrder(orderId) {
@@ -358,6 +398,20 @@ function clearSnapshot() {
 function queueSortValue(queueNo) {
   const m = String(queueNo || '').trim().match(/^A(\d+)$/i);
   return m ? Number(m[1]) : 999999;
+}
+
+function getOrderCancelInfo(order) {
+  if (!order) return { reason: '', at: '' };
+  let reason = String(order.cancelReason || '').trim();
+  let at = String(order.cancelledAt || '').trim();
+  if (!reason && Array.isArray(state.cancelledOrders) && order.id) {
+    const found = state.cancelledOrders.find(c => String(c.id) === String(order.id));
+    if (found) {
+      reason = String(found.reason || '').trim();
+      at = String(found.cancelledAt || '').trim();
+    }
+  }
+  return { reason, at };
 }
 
 function getCustomerOrdersToDisplay() {
@@ -387,7 +441,7 @@ function getCustomerOrdersToDisplay() {
 }
 
 async function syncCustomerOrdersFromServer(extraLookup=null) {
-  if (staffUnlocked || isSyncingCustomerOrders) return;
+  if (staffUnlocked || isSyncingCustomerOrders) return [];
   const history = readCustomerHistoryList().filter(x => x.id && x.customerToken);
   const phoneFilter = String(extraLookup?.phone || customerPhone || '').replace(/\D/g, '');
   const queueFilter = String(extraLookup?.queueNo || '').trim();
@@ -431,75 +485,13 @@ async function syncCustomerOrdersFromServer(extraLookup=null) {
   }
 }
 
-function openLookupBillsModal() {
-  openModal(`<div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-3">
-    <div class="flex justify-between items-center border-b pb-2">
-      <b class="text-sm">ค้นหา / กู้คืนบิลย้อนหลัง</b>
-      <button data-act="open-my-bills-modal" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500">✕</button>
-    </div>
-    <p class="text-xs text-slate-500">กรอกเบอร์โทร เลขคิว (เช่น A12) หรือรหัสบิล เพื่อดึงบิลกลับมาที่เครื่องนี้</p>
-    <div>
-      <label class="block text-xs mb-1">เบอร์โทรศัพท์</label>
-      <input id="lookupPhone" type="tel" value="${esc(customerPhone)}" class="w-full border rounded-xl p-2 text-sm" placeholder="08x-xxx-xxxx">
-    </div>
-    <div class="grid grid-cols-2 gap-2">
-      <div>
-        <label class="block text-xs mb-1">เลขคิว</label>
-        <input id="lookupQueue" class="w-full border rounded-xl p-2 text-sm" placeholder="เช่น A1">
-      </div>
-      <div>
-        <label class="block text-xs mb-1">รหัสบิล (Order ID)</label>
-        <input id="lookupOrderId" class="w-full border rounded-xl p-2 text-sm" placeholder="ord_...">
-      </div>
-    </div>
-    <button data-act="submit-lookup-bills" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold">ค้นหาบิล</button>
-  </div>`);
-}
-
-async function submitLookupBills() {
-  const phone = (document.getElementById('lookupPhone')?.value || '').trim();
-  const queueNo = (document.getElementById('lookupQueue')?.value || '').trim();
-  const orderId = (document.getElementById('lookupOrderId')?.value || '').trim();
-
-  if (!phone && !queueNo && !orderId) {
-    toast('กรอกเบอร์โทร เลขคิว หรือรหัสบิลอย่างน้อย 1 อย่างครับ', 'warn');
-    return;
-  }
-
-  openLoadingModal('กำลังค้นหาบิล...', 'กำลังตรวจสอบข้อมูลบิลจากเซิร์ฟเวอร์');
-  try {
-    const serverFound = await syncCustomerOrdersFromServer({ phone, queueNo, orderId });
-    const qNorm = queueNo.toLowerCase();
-    const pNorm = phone.replace(/\D/g, '');
-    const idNorm = orderId.toLowerCase();
-
-    const localFallback = (state.orders || []).filter(o => {
-      const matchId = idNorm && String(o.id || '').toLowerCase().includes(idNorm);
-      const matchQueue = qNorm && String(o.queueNo || '').toLowerCase() === qNorm;
-      const matchPhone = pNorm && String(o.customerPhone || '').replace(/\D/g, '').includes(pNorm);
-      return matchId || matchQueue || matchPhone;
-    });
-    localFallback.forEach(o => saveSnapshot(o));
-
-    const totalFound = serverFound.length || localFallback.length;
-    if (totalFound > 0) {
-      toast(`พบบิล ${totalFound} รายการและบันทึกไว้ในเครื่องแล้ว`, 'success');
-      openMyBillsModal();
-    } else {
-      toast('ไม่พบบิลที่ตรงกับข้อมูลที่ระบุ', 'warn');
-    }
-  } finally {
-    closeLoadingModal();
-  }
-}
-
-function sessionPin() { return staffPin(); }
-
 async function postApi(payload, loadingText='') {
+  const url = apiUrl();
+  if (!url) throw new Error('ยังไม่ได้ตั้งค่า URL ของ Google Apps Script');
   const showPopup = Boolean(loadingText);
   if (showPopup) openLoadingModal(loadingText);
   try {
-    const response = await fetch(`${apiUrl()}?t=${Date.now()}`, {
+    const response = await fetch(`${url}?t=${Date.now()}`, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain' },
       cache: 'no-store',
@@ -513,9 +505,11 @@ async function postApi(payload, loadingText='') {
     if (showPopup) closeLoadingModal();
   }
 }
+
 async function staffCommand(action, payload={}, loadingText='กำลังบันทึกข้อมูล...') {
   return postApi({ ...payload, action, pin: payload.pin || sessionPin() }, loadingText);
 }
+
 async function loadData(forceRender=false, loadingText='') {
   if (forceRender) {
     isLoadingData = true;
@@ -551,21 +545,21 @@ async function loadData(forceRender=false, loadingText='') {
   } catch (error) {
     isLoadingData = false;
     if (forceRender && !isModalOpen()) render();
-    console.error('loadData error:', error);
     if (forceRender || loadingText) toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาตรวจ URL', 'error');
   } finally {
     if (loadingText) closeLoadingModal();
   }
 }
+
 function startBackgroundRefresh() {
   if (refreshTimer) clearInterval(refreshTimer);
   refreshTimer = setInterval(async () => {
-    if (isSubmittingOrder) return;
-    if (isModalOpen()) return;
+    if (isSubmittingOrder || isModalOpen()) return;
     await loadData(false);
     render();
-  }, 15000);
+  }, CLIENT_CONFIG.refreshIntervalMs);
 }
+
 function applyData(data) {
   if (!data || typeof data !== 'object') return;
   isLoadingData = false;
@@ -581,21 +575,20 @@ function applyData(data) {
   const history = readCustomerHistoryList();
   history.forEach(snap => {
     const order = state.orders.find(item => item.id === snap.id);
-    if (order) {
-      saveSnapshot(order);
-    }
+    if (order) saveSnapshot(order);
   });
 }
+
 async function verifyPin() {
   const pin = prompt('กรอกรหัส PIN พนักงานหรือผู้จัดการ');
   if (pin === null || !pin.trim()) return;
   try {
-    const result = await postApi({ action:'verifyPin', pin:pin.trim() }, 'กำลังตรวจสอบรหัส PIN...');
+    const cleanPin = pin.trim();
+    const result = await postApi({ action:'verifyPin', pin:cleanPin }, 'กำลังตรวจสอบรหัส PIN...');
+    runtimeStaffPin = cleanPin;
     staffUnlocked = true;
     staffRole = result.role || 'staff';
-    sessionStorage.setItem(STORAGE.pin, pin.trim());
     sessionStorage.setItem(STORAGE.role, staffRole);
-    sessionStorage.setItem(STORAGE.unlocked, '1');
     activeTab = 'staff';
     localStorage.setItem(STORAGE.tab, activeTab);
     render();
@@ -605,16 +598,17 @@ async function verifyPin() {
     toast(error.message, 'error');
   }
 }
+
 function lockStaff() {
+  runtimeStaffPin = '';
   staffUnlocked = false;
   staffRole = '';
-  sessionStorage.removeItem(STORAGE.unlocked);
-  sessionStorage.removeItem(STORAGE.pin);
   sessionStorage.removeItem(STORAGE.role);
   activeTab = 'customer';
   localStorage.setItem(STORAGE.tab, activeTab);
   render();
 }
+
 function beep() {
   if (!soundEnabled) return;
   try {
@@ -631,6 +625,7 @@ function beep() {
     osc.start(); osc.stop(audioCtx.currentTime + .36);
   } catch (_) {}
 }
+
 function toggleSound() {
   soundEnabled = !soundEnabled;
   localStorage.setItem(STORAGE.sound, soundEnabled ? '1' : '0');
@@ -644,13 +639,14 @@ function renderHeader() {
   header.classList.remove('hidden');
 
   document.getElementById('staffHeaderTitle').textContent =
-    state.config.shopName || 'ร้านอาหาร';
+    state.config.shopName || CLIENT_CONFIG.shopName;
   document.getElementById('staffRoleBadge').textContent =
     staffRole === 'manager' ? 'ผู้จัดการ • POS & ตั้งค่า' : 'พนักงาน • คิวครัว & POS';
 
   const logo = document.getElementById('staffHeaderLogo');
-  logo.innerHTML = state.config.logoDataUrl
-    ? `<img src="${esc(state.config.logoDataUrl)}" class="w-full h-full object-cover" alt="โลโก้">`
+  const safeLogo = sanitizeUrl(state.config.logoDataUrl);
+  logo.innerHTML = safeLogo
+    ? `<img src="${esc(safeLogo)}" class="w-full h-full object-cover" alt="โลโก้">`
     : '🍽️';
 
   document.getElementById('soundToggleBtn').textContent =
@@ -670,12 +666,14 @@ function renderHeader() {
     }">${esc(label)}</button>`
   ).join('');
 }
+
 function switchTab(tab) {
   if (tab !== 'customer' && !staffUnlocked) { verifyPin(); return; }
   activeTab = tab;
   localStorage.setItem(STORAGE.tab, tab);
   render();
 }
+
 function render() {
   renderHeader();
   const root = document.getElementById('appRoot');
@@ -693,11 +691,13 @@ function sortedMenu() {
   const index = Object.fromEntries(order.map((id,i) => [id,i]));
   return items.sort((a,b) => (index[a.id] ?? 9999) - (index[b.id] ?? 9999));
 }
+
 function visibleMenu() {
   return sortedMenu().filter(item => item.available !== false &&
     (!searchQuery || `${item.name} ${item.desc || ''}`.toLowerCase().includes(searchQuery.toLowerCase())) &&
     (selectedCategory === 'ทั้งหมด' || item.category === selectedCategory));
 }
+
 function customerSkeletonView() {
   return `
     <div class="space-y-4">
@@ -719,20 +719,6 @@ function customerSkeletonView() {
     </div>`;
 }
 
-function getOrderCancelInfo(order) {
-  if (!order) return { reason: '', at: '' };
-  let reason = String(order.cancelReason || '').trim();
-  let at = String(order.cancelledAt || '').trim();
-  if (!reason && Array.isArray(state.cancelledOrders) && order.id) {
-    const found = state.cancelledOrders.find(c => String(c.id) === String(order.id));
-    if (found) {
-      reason = String(found.reason || '').trim();
-      at = String(found.cancelledAt || '').trim();
-    }
-  }
-  return { reason, at };
-}
-
 function openMyBillsModal() {
   const myOrders = getCustomerOrdersToDisplay();
   const combinedTotal = myOrders
@@ -750,7 +736,6 @@ function openMyBillsModal() {
         <button data-act="close" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500">✕</button>
       </div>
     </div>
-    <div class="text-[11px] text-slate-500">แต่ละรอบแยกคิวและรอตามลำดับคิวจริง (รับอาหารแล้วก็ยังกดดูบิลและใบเสร็จรวมได้)</div>
     ${myOrders.length ? `
       <div class="space-y-2">
         ${myOrders.map(ord => {
@@ -824,13 +809,15 @@ function customerView() {
   const qty = cart.reduce((s,x) => s + Number(x.qty || 1), 0);
   const myOrders = getCustomerOrdersToDisplay();
   const activeQueueCount = (state.orders || []).filter(o => !['picked_up','cancelled'].includes(o.status)).length;
+  const safeBanner = sanitizeUrl(cfg.bannerImageUrl);
+  const safeLogo = sanitizeUrl(cfg.logoDataUrl);
 
   return `
     <div class="max-w-3xl mx-auto bg-white min-h-screen shadow-sm ${qty ? 'pb-24' : 'pb-8'}">
       <div class="relative">
         <div class="h-44 bg-slate-900 bg-cover bg-center" style="${
-          cfg.bannerImageUrl
-            ? `background-image:url('${esc(cfg.bannerImageUrl)}')`
+          safeBanner
+            ? `background-image:url('${esc(safeBanner)}')`
             : 'background:linear-gradient(135deg,#1e293b,#064e3b)'
         }"></div>
         <button data-act="customer-info" class="absolute top-3 left-3 px-3 py-1.5 rounded-full bg-white text-xs font-semibold shadow-sm">
@@ -841,9 +828,9 @@ function customerView() {
         </div>
         <div class="-mt-11 relative text-center">
           <div data-act="secret-logo" class="mx-auto w-[88px] h-[88px] rounded-full bg-emerald-600 border-4 border-white overflow-hidden flex items-center justify-center text-3xl text-white select-none cursor-pointer">
-            ${cfg.logoDataUrl ? `<img src="${esc(cfg.logoDataUrl)}" alt="โลโก้" class="w-full h-full object-cover pointer-events-none">` : '🍽️'}
+            ${safeLogo ? `<img src="${esc(safeLogo)}" alt="โลโก้" class="w-full h-full object-cover pointer-events-none">` : '🍽️'}
           </div>
-          <h1 class="mt-2 text-xl font-bold">${esc(cfg.shopName || 'ร้านอาหาร')}</h1>
+          <h1 class="mt-2 text-xl font-bold">${esc(cfg.shopName || CLIENT_CONFIG.shopName)}</h1>
           <p class="text-xs text-slate-500">${esc(cfg.shopPhone || '')}</p>
         </div>
       </div>
@@ -860,7 +847,7 @@ function customerView() {
           <button data-act="combined-receipt" class="px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
             ใบเสร็จรวม
           </button>
-        ` : `<button data-act="open-lookup-bills" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium">
+        ` : `<button data-act="open-lookup-bills" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium">
           🔎 ค้นหาบิลของฉัน
         </button>`}
       </div>
@@ -889,12 +876,14 @@ function customerView() {
       </div>` : ''}
     </div>`;
 }
+
 function menuCard(item) {
   const sold = Boolean(item.soldOut);
+  const safeImg = sanitizeUrl(item.imageUrl);
   return `<article class="bg-white rounded-2xl border overflow-hidden ${sold ? 'opacity-60' : ''}">
     <button data-act="customize" data-id="${esc(item.id)}" class="w-full">
       <div class="aspect-[4/3] bg-slate-100 flex items-center justify-center text-4xl relative overflow-hidden">
-        ${item.imageUrl ? `<img src="${esc(item.imageUrl)}" alt="${esc(item.name)}" loading="lazy" class="w-full h-full object-cover">` : esc(item.emoji || '🍽️')}
+        ${safeImg ? `<img src="${esc(safeImg)}" alt="${esc(item.name)}" loading="lazy" class="w-full h-full object-cover">` : esc(item.emoji || '🍽️')}
         ${sold ? '<span class="absolute inset-0 bg-black/50 text-white flex items-center justify-center text-xs">หมดวันนี้</span>' : ''}
       </div>
       <div class="p-3 text-left">
@@ -909,6 +898,7 @@ function menuCard(item) {
     </div>
   </article>`;
 }
+
 function statusText(status) {
   return ({
     pending_payment:'รอตรวจสอบการชำระ',
@@ -919,6 +909,7 @@ function statusText(status) {
     cancelled:'ยกเลิกแล้ว'
   })[status] || String(status || '');
 }
+
 function customerInfoModal() {
   openModal(`<div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-3">
     <div class="flex justify-between items-center"><b>ข้อมูลลูกค้าบนใบเสร็จ</b><button data-act="close" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500">✕</button></div>
@@ -937,6 +928,7 @@ function customerInfoModal() {
     <button data-act="save-customer-info" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold">บันทึกข้อมูล</button>
   </div>`);
 }
+
 function customizeModal(menuId) {
   const item = state.menu.find(m => String(m.id) === String(menuId));
   if (!item || item.soldOut || item.available === false) return;
@@ -967,6 +959,7 @@ function customizeModal(menuId) {
     </div>
   </div>`);
 }
+
 function checkoutModal() {
   const total = cart.reduce((s,x) => s + Number(x.price || 0) * Number(x.qty || 1), 0);
   const count = cart.reduce((s,x) => s + Number(x.qty || 1), 0);
@@ -1020,6 +1013,7 @@ function crc16(str) {
   }
   return crc.toString(16).toUpperCase().padStart(4,'0');
 }
+
 function promptPayPayload(rawId, amount) {
   const digits = String(rawId || '').replace(/\D/g, '');
   if (!digits) return '';
@@ -1045,7 +1039,8 @@ function promptPayPayload(rawId, amount) {
 }
 
 function renderFallbackQrImage(canvas, fallbackImgUrl) {
-  if (!canvas || !fallbackImgUrl) return false;
+  const safe = sanitizeUrl(fallbackImgUrl);
+  if (!canvas || !safe) return false;
   const img = new Image();
   img.crossOrigin = 'anonymous';
   img.onload = () => {
@@ -1053,7 +1048,7 @@ function renderFallbackQrImage(canvas, fallbackImgUrl) {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
   };
-  img.src = fallbackImgUrl;
+  img.src = safe;
   return true;
 }
 
@@ -1087,16 +1082,12 @@ function drawQrToCanvas(canvasId, payload, fallbackImgUrl) {
       return true;
     } catch (_) {}
   }
-
   return renderFallbackQrImage(canvas, fallbackImgUrl);
 }
 
 function downloadQrImage(order) {
   const canvas = document.getElementById('qrCanvasEl');
-  if (!canvas) {
-    toast('ไม่พบ QR สำหรับดาวน์โหลด', 'warn');
-    return;
-  }
+  if (!canvas) return toast('ไม่พบ QR สำหรับดาวน์โหลด', 'warn');
   try {
     const dataUrl = canvas.toDataURL('image/png');
     const link = document.createElement('a');
@@ -1126,7 +1117,7 @@ function openQr(order) {
   const displayAmt = payAmountText(transferAmount);
   const promptpay = state.config.promptpayId || '';
   const payload = promptPayPayload(promptpay, transferAmount);
-  const hasQrSource = Boolean(payload || state.config.qrImageUrl);
+  const hasQrSource = Boolean(payload || sanitizeUrl(state.config.qrImageUrl));
 
   openModal(`<div class="bg-white rounded-2xl max-w-sm w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
     <div class="px-4 py-3 border-b bg-white flex justify-between items-center gap-2 shrink-0">
@@ -1172,10 +1163,7 @@ function openQr(order) {
 
 async function switchPaymentMethod(orderId, nextMethod) {
   const snap = getSnapshot(orderId);
-  if (!snap?.customerToken) {
-    toast('ไม่พบ token ของบิลนี้ จึงเปลี่ยนวิธีชำระไม่ได้', 'error');
-    return;
-  }
+  if (!snap?.customerToken) return toast('ไม่พบ token ของบิลนี้ จึงเปลี่ยนวิธีชำระไม่ได้', 'error');
   try {
     const result = await postApi({
       action: 'switchPaymentMethod',
@@ -1209,10 +1197,7 @@ async function switchPaymentMethod(orderId, nextMethod) {
 
 async function checkPayment(orderId) {
   const snap = getSnapshot(orderId);
-  if (!snap?.customerToken) {
-    toast('ไม่พบ token ของบิลนี้ อุปกรณ์นี้จึงเปิดบิลไม่ได้', 'error');
-    return;
-  }
+  if (!snap?.customerToken) return toast('ไม่พบ token ของบิลนี้ อุปกรณ์นี้จึงเปิดบิลไม่ได้', 'error');
   try {
     const result = await postApi({
       action:'checkPayment',
@@ -1221,15 +1206,7 @@ async function checkPayment(orderId) {
     }, 'กำลังตรวจสอบการชำระเงิน...');
     if (result.paid) {
       clearCartState();
-      if (result.order) {
-        saveSnapshot({
-          ...snap,
-          ...result.order,
-          customerName: pickRealName([result.order.customerName, snap.customerName, customerName]) || 'ลูกค้า',
-          customerAddress: result.order.customerAddress || snap.customerAddress || customerAddress || '',
-          customerPhone: result.order.customerPhone || snap.customerPhone || customerPhone || ''
-        });
-      }
+      if (result.order) saveSnapshot({ ...snap, ...result.order });
       activeQrPaymentModal = null;
       closeModal();
       render();
@@ -1257,7 +1234,7 @@ function renderReceiptHtml(order) {
 
   return `<div class="space-y-3 text-slate-900">
     <div class="text-center border-b pb-3">
-      <b class="text-lg">${esc(state.config.shopName || 'ร้านอาหาร')}</b>
+      <b class="text-lg">${esc(state.config.shopName || CLIENT_CONFIG.shopName)}</b>
       ${state.config.shopAddress ? `<div class="text-xs">${esc(state.config.shopAddress)}</div>` : ''}
       ${state.config.shopPhone ? `<div class="text-xs">${esc(state.config.shopPhone)}</div>` : ''}
       <div class="text-xs font-semibold ${isCancelled ? 'text-rose-700' : 'text-emerald-700'} mt-1">
@@ -1294,30 +1271,26 @@ function renderReceiptHtml(order) {
 }
 
 function renderCombinedReceiptHtml(ordersList) {
-  const list = Array.isArray(ordersList) ? ordersList : [];
-  const validOrders = list.filter(o => o.status !== 'cancelled');
-  const first = validOrders[0] || list[0] || {};
+  const validOrders = (Array.isArray(ordersList) ? ordersList : []).filter(o => o.status !== 'cancelled');
+  const first = validOrders[0] || {};
   const displayName = pickRealName([first.customerName, customerName]) || 'ลูกค้า';
   const addrText = String(first.customerAddress || customerAddress || '').trim();
   const phoneText = String(first.customerPhone || customerPhone || '').trim();
-
   const allItems = validOrders.flatMap(o => Array.isArray(o.items) ? o.items : []);
   const combinedTotal = validOrders.reduce((s, o) => s + Number(o.total || 0), 0);
 
   return `<div class="space-y-3 text-slate-900">
     <div class="text-center border-b pb-3">
-      <b class="text-lg">${esc(state.config.shopName || 'ร้านอาหาร')}</b>
+      <b class="text-lg">${esc(state.config.shopName || CLIENT_CONFIG.shopName)}</b>
       ${state.config.shopAddress ? `<div class="text-xs">${esc(state.config.shopAddress)}</div>` : ''}
       ${state.config.shopPhone ? `<div class="text-xs">${esc(state.config.shopPhone)}</div>` : ''}
       <div class="text-xs font-semibold text-emerald-700 mt-1">ใบเสร็จรวม</div>
     </div>
-
     <div class="text-xs space-y-1 border-b pb-2">
       <div><b>ลูกค้า:</b> ${esc(displayName)}</div>
       ${phoneText ? `<div><b>เบอร์โทร:</b> ${esc(phoneText)}</div>` : ''}
       ${addrText ? `<div class="leading-snug"><b>ที่อยู่:</b> ${esc(addrText)}</div>` : ''}
     </div>
-
     <table class="w-full"><tbody>${allItems.map(item => `<tr class="border-b">
       <td class="py-1 text-xs">${esc(item.name)} × ${Number(item.qty || 1)}
         ${item.spicy ? `<div class="text-[11px]">เผ็ด: ${esc(item.spicy)}</div>` : ''}
@@ -1326,7 +1299,6 @@ function renderCombinedReceiptHtml(ordersList) {
       </td>
       <td class="text-right text-xs">฿${money(Number(item.price || 0) * Number(item.qty || 1))}</td>
     </tr>`).join('')}</tbody></table>
-
     <div class="flex justify-between font-bold text-base border-t pt-2">
       <span>ยอดรวมสุทธิ</span>
       <span>฿${money(combinedTotal)}</span>
@@ -1336,10 +1308,7 @@ function renderCombinedReceiptHtml(ordersList) {
 
 function openCombinedReceipt() {
   const list = getCustomerOrdersToDisplay();
-  if (!list.length) {
-    toast('ยังไม่มีบิลของคุณ', 'warn');
-    return;
-  }
+  if (!list.length) return toast('ยังไม่มีบิลของคุณ', 'warn');
   const html = renderCombinedReceiptHtml(list);
   document.getElementById('receiptPrintArea').innerHTML = html;
   openModal(`<div class="bg-white rounded-2xl max-w-sm w-full max-h-[90vh] flex flex-col overflow-hidden">
@@ -1412,16 +1381,10 @@ async function saveReceiptCustomerInfo(orderId) {
         customerAddress: address
       });
     } catch (error) {
-      toast(error.message || 'อัปเดตข้อมูลไม่สำเร็จ', 'error');
-      return;
+      return toast(error.message || 'อัปเดตข้อมูลไม่สำเร็จ', 'error');
     }
   } else if (snap) {
-    saveSnapshot({
-      ...snap,
-      customerName: finalName,
-      customerPhone: phone,
-      customerAddress: address
-    });
+    saveSnapshot({ ...snap, customerName: finalName, customerPhone: phone, customerAddress: address });
   }
 
   toast('อัปเดตข้อมูลบนใบเสร็จแล้ว', 'success');
@@ -1433,43 +1396,21 @@ async function openReceipt(orderId) {
   let order = state.orders.find(item => item.id === orderId);
   const snap = getSnapshot(orderId);
   if (staffUnlocked && order?.items?.length) {
-    order = {
-      ...snap,
-      ...order,
-      customerName: pickRealName([order.customerName, snap?.customerName, customerName]) || 'ลูกค้า',
-      customerAddress: order.customerAddress || snap?.customerAddress || customerAddress || '',
-      customerPhone: order.customerPhone || snap?.customerPhone || customerPhone || ''
-    };
+    order = { ...snap, ...order };
   } else if (snap?.items?.length) {
-    order = {
-      ...snap,
-      ...order,
-      customerName: pickRealName([order?.customerName, snap.customerName, customerName]) || 'ลูกค้า',
-      customerAddress: order?.customerAddress || snap?.customerAddress || customerAddress || '',
-      customerPhone: order?.customerPhone || snap?.customerPhone || customerPhone || ''
-    };
+    order = { ...snap, ...order };
   } else {
-    if (!snap?.customerToken) {
-      toast('ไม่พบ token ของบิลนี้', 'error');
-      return;
-    }
+    if (!snap?.customerToken) return toast('ไม่พบ token ของบิลนี้', 'error');
     try {
       const result = await postApi({
         action:'getMyOrder',
         orderId,
         customerToken:snap.customerToken
       }, 'กำลังดึงข้อมูลใบเสร็จ...');
-      order = {
-        ...snap,
-        ...(result.order || {}),
-        customerName: pickRealName([result.order?.customerName, snap.customerName, customerName]) || 'ลูกค้า',
-        customerAddress: result.order?.customerAddress || snap.customerAddress || customerAddress || '',
-        customerPhone: result.order?.customerPhone || snap.customerPhone || customerPhone || ''
-      };
+      order = { ...snap, ...(result.order || {}) };
       saveSnapshot(order);
     } catch (error) {
-      toast(error.message, 'error');
-      return;
+      return toast(error.message, 'error');
     }
   }
   if (!order) return;
@@ -1549,6 +1490,7 @@ function staffView() {
     </div>
   </div>`;
 }
+
 async function confirmPayment(id) {
   try {
     await staffCommand('confirmPaymentManual', { orderId:id, slipName:'manual_verified' }, 'กำลังยืนยันการรับเงิน...');
@@ -1556,6 +1498,7 @@ async function confirmPayment(id) {
     render();
   } catch (error) { toast(error.message, 'error'); }
 }
+
 async function changeStatus(id,status) {
   try {
     await staffCommand('updateOrderStatus', { orderId:id, status }, 'กำลังอัปเดตสถานะคิว...');
@@ -1563,6 +1506,7 @@ async function changeStatus(id,status) {
     render();
   } catch (error) { toast(error.message, 'error'); }
 }
+
 async function cancelOrder(id) {
   const reason = prompt('ระบุเหตุผลที่ยกเลิก', 'ลูกค้ายกเลิกรายการ');
   if (reason === null) return;
@@ -1603,11 +1547,13 @@ function posCartPanelHtml() {
       <button data-act="submit-pos" data-pay="qr" ${!posCart.length?'disabled':''} class="p-2 rounded bg-sky-600 text-white text-xs disabled:bg-slate-300">โอน/QR</button>
     </div>`;
 }
+
 function renderPosCartPanel() {
   const panel = document.getElementById('posCartPanel');
   if (!panel) return render();
   panel.innerHTML = posCartPanelHtml();
 }
+
 function posView() {
   return `<div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
     <section class="lg:col-span-2 bg-white p-4 rounded-2xl border">
@@ -1621,6 +1567,7 @@ function posView() {
     <aside id="posCartPanel" class="bg-white p-4 rounded-2xl border h-fit space-y-3">${posCartPanelHtml()}</aside>
   </div>`;
 }
+
 function addPosItem(id) {
   const menu = state.menu.find(m => String(m.id) === String(id));
   if (!menu || menu.soldOut) return;
@@ -1629,6 +1576,7 @@ function addPosItem(id) {
   else posCart.push({ menuId:menu.id, name:menu.name, price:Math.round(Number(menu.price||0)), qty:1, addons:[], spicy:'', note:'' });
   renderPosCartPanel();
 }
+
 async function submitPos(payMethod) {
   if (!posCart.length) return;
   const discount = Math.max(0, Math.round(Number(document.getElementById('posDiscount')?.value || 0)));
@@ -1671,10 +1619,11 @@ function menuAdminView() {
       <div class="flex justify-between"><h2 class="font-bold">เมนู (${state.menu.length})</h2><button data-act="menu-form" class="px-3 py-1.5 bg-emerald-600 text-white rounded-xl text-xs">เพิ่มเมนู</button></div>
       ${state.menu.map(m=>{
         const stock = menuStockStatus(m);
+        const safeImg = sanitizeUrl(m.imageUrl);
         return `<div class="py-2 border-b flex justify-between gap-2">
         <div class="flex items-center gap-2.5">
           <div class="w-12 h-12 rounded-xl bg-slate-100 border overflow-hidden flex items-center justify-center text-xl shrink-0">
-            ${m.imageUrl ? `<img src="${esc(m.imageUrl)}" alt="${esc(m.name)}" class="w-full h-full object-cover">` : esc(m.emoji || '🍽️')}
+            ${safeImg ? `<img src="${esc(safeImg)}" alt="${esc(m.name)}" class="w-full h-full object-cover">` : esc(m.emoji || '🍽️')}
           </div>
           <div>
             <div class="flex items-center gap-1.5 flex-wrap">
@@ -1723,7 +1672,7 @@ function menuAdminView() {
   </div>`;
 }
 
-function readCompressedImageFile(file, maxSide=640, quality=0.78) {
+function readCompressedImageFile(file, maxSide=480, quality=0.72) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -1745,7 +1694,12 @@ function readCompressedImageFile(file, maxSide=640, quality=0.78) {
         canvas.height = h;
         const ctx = canvas.getContext('2d');
         ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', quality));
+        const out = canvas.toDataURL('image/jpeg', quality);
+        if (out.length > MAX_SHEET_IMAGE_CHARS) {
+          reject(new Error('ไฟล์รูปภาพใหญ่เกินขีดจำกัดของชีต กรุณาใช้ URL รูปภาพแทน'));
+          return;
+        }
+        resolve(out);
       };
       img.onerror = () => reject(new Error('อ่านไฟล์รูปภาพไม่ได้'));
       img.src = reader.result;
@@ -1759,9 +1713,10 @@ function menuForm(id='') {
   const menu = state.menu.find(m=>String(m.id)===String(id)) || {};
   const custom = (menu.customAddons || []).map(a=>`${a.label}:${Math.round(Number(a.price||0))}`).join(', ');
   const existingImages = [...new Set([
-    ...state.menu.map(m => m.imageUrl).filter(Boolean),
+    ...state.menu.map(m => sanitizeUrl(m.imageUrl)).filter(Boolean),
     ...FOOD_PRESET_IMAGES.map(p => p.url)
   ])];
+  const safeImg = sanitizeUrl(menu.imageUrl);
 
   openModal(`<div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-3 max-h-[90vh] overflow-y-auto">
     <div class="flex justify-between items-center"><b>${menu.id?'แก้ไขเมนู':'เพิ่มเมนู'}</b><button data-act="close" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500">✕</button></div>
@@ -1778,11 +1733,11 @@ function menuForm(id='') {
       </div>
       <div class="flex items-center gap-3">
         <div id="mfImagePreview" class="w-16 h-16 rounded-xl bg-white border overflow-hidden flex items-center justify-center text-2xl shrink-0">
-          ${menu.imageUrl ? `<img src="${esc(menu.imageUrl)}" class="w-full h-full object-cover" alt="ตัวอย่างภาพ">` : esc(menu.emoji || '🍽️')}
+          ${safeImg ? `<img src="${esc(safeImg)}" class="w-full h-full object-cover" alt="ตัวอย่างภาพ">` : esc(menu.emoji || '🍽️')}
         </div>
         <div class="flex-1 space-y-1.5">
           <input id="mfFileInput" type="file" accept="image/*" class="block w-full text-[11px] text-slate-600 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:bg-emerald-50 file:text-emerald-700 file:font-medium">
-          <input id="mfImage" value="${esc(menu.imageUrl||'')}" class="w-full border bg-white rounded-lg p-1.5 text-xs" placeholder="หรือวาง URL รูปภาพ">
+          <input id="mfImage" value="${esc(menu.imageUrl||'')}" class="w-full border bg-white rounded-lg p-1.5 text-xs" placeholder="หรือวาง URL รูปภาพ (https://...)">
         </div>
       </div>
       <div>
@@ -1790,7 +1745,7 @@ function menuForm(id='') {
         <div class="grid grid-cols-4 gap-1.5 max-h-28 overflow-y-auto">
           ${existingImages.slice(0, 12).map((url, idx) => {
             const preset = FOOD_PRESET_IMAGES.find(p => p.url === url);
-            return `<button type="button" data-act="pick-menu-image" data-url="${esc(url)}" class="group relative aspect-square rounded-lg border overflow-hidden bg-white ${menu.imageUrl === url ? 'ring-2 ring-emerald-600' : ''}" title="${esc(preset?.label || `รูปที่ ${idx + 1}`)}">
+            return `<button type="button" data-act="pick-menu-image" data-url="${esc(url)}" class="group relative aspect-square rounded-lg border overflow-hidden bg-white ${safeImg === url ? 'ring-2 ring-emerald-600' : ''}" title="${esc(preset?.label || `รูปที่ ${idx + 1}`)}">
               <img src="${esc(url)}" class="w-full h-full object-cover" loading="lazy" alt="ตัวเลือกรูป">
             </button>`;
           }).join('')}
@@ -1814,13 +1769,14 @@ function menuForm(id='') {
 }
 
 function updateMenuImagePreview(url) {
+  const safe = sanitizeUrl(url);
   const input = document.getElementById('mfImage');
   const box = document.getElementById('mfImagePreview');
   const emoji = document.getElementById('mfEmoji')?.value || '🍽️';
-  if (input) input.value = url || '';
+  if (input && url) input.value = url;
   if (box) {
-    box.innerHTML = url
-      ? `<img src="${esc(url)}" class="w-full h-full object-cover" alt="ตัวอย่างภาพ">`
+    box.innerHTML = safe
+      ? `<img src="${esc(safe)}" class="w-full h-full object-cover" alt="ตัวอย่างภาพ">`
       : esc(emoji);
   }
 }
@@ -1889,6 +1845,7 @@ function settingsView() {
     </aside>
   </div>`;
 }
+
 function settingInput(id,label,value) {
   return `<div><label class="block text-xs">${esc(label)}</label><input id="${id}" value="${esc(value||'')}" class="w-full border rounded-xl p-2 text-sm"></div>`;
 }
@@ -1928,8 +1885,49 @@ document.addEventListener('click', async event => {
       return render();
     }
     if (action === 'open-my-bills-modal') return openMyBillsModal();
-    if (action === 'open-lookup-bills') return openLookupBillsModal();
-    if (action === 'submit-lookup-bills') return submitLookupBills();
+    if (action === 'open-lookup-bills') {
+      openModal(`<div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-3">
+        <div class="flex justify-between items-center border-b pb-2">
+          <b class="text-sm">ค้นหา / กู้คืนบิลย้อนหลัง</b>
+          <button data-act="open-my-bills-modal" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500">✕</button>
+        </div>
+        <div>
+          <label class="block text-xs mb-1">เบอร์โทรศัพท์</label>
+          <input id="lookupPhone" type="tel" value="${esc(customerPhone)}" class="w-full border rounded-xl p-2 text-sm" placeholder="08x-xxx-xxxx">
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-xs mb-1">เลขคิว</label>
+            <input id="lookupQueue" class="w-full border rounded-xl p-2 text-sm" placeholder="เช่น A1">
+          </div>
+          <div>
+            <label class="block text-xs mb-1">รหัสบิล (Order ID)</label>
+            <input id="lookupOrderId" class="w-full border rounded-xl p-2 text-sm" placeholder="ORD-...">
+          </div>
+        </div>
+        <button data-act="submit-lookup-bills" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold">ค้นหาบิล</button>
+      </div>`);
+      return;
+    }
+    if (action === 'submit-lookup-bills') {
+      const phone = (document.getElementById('lookupPhone')?.value || '').trim();
+      const queueNo = (document.getElementById('lookupQueue')?.value || '').trim();
+      const orderId = (document.getElementById('lookupOrderId')?.value || '').trim();
+      if (!phone && !queueNo && !orderId) return toast('กรอกเบอร์โทร เลขคิว หรือรหัสบิลอย่างน้อย 1 อย่างครับ', 'warn');
+      openLoadingModal('กำลังค้นหาบิล...', 'กำลังตรวจสอบข้อมูลบิลจากเซิร์ฟเวอร์');
+      try {
+        const serverFound = await syncCustomerOrdersFromServer({ phone, queueNo, orderId });
+        if (serverFound.length > 0) {
+          toast(`พบบิล ${serverFound.length} รายการและบันทึกไว้ในเครื่องแล้ว`, 'success');
+          openMyBillsModal();
+        } else {
+          toast('ไม่พบบิลที่ตรงกับข้อมูลที่ระบุ', 'warn');
+        }
+      } finally {
+        closeLoadingModal();
+      }
+      return;
+    }
     if (action === 'open-queue-modal') return openQueueStatusModal();
     if (action === 'customer-info') return customerInfoModal();
     if (action === 'search-toggle') {
@@ -2072,9 +2070,8 @@ document.addEventListener('click', async event => {
         }
         render();
         if (result.order) {
-          if (pay==='qr') {
-            openQr(result.order);
-          } else {
+          if (pay==='qr') openQr(result.order);
+          else {
             toast(`รับออเดอร์แล้ว คิว ${result.order.queueNo}`,'success');
             openReceipt(result.order.id);
           }
@@ -2107,13 +2104,14 @@ document.addEventListener('click', async event => {
       const name=(document.getElementById('mfName')?.value||'').trim();
       if(!name) return toast('กรุณากรอกชื่อเมนู','warn');
       const existing=state.menu.find(m=>String(m.id)===String(id))||{};
+      const rawImg=(document.getElementById('mfImage')?.value||'').trim();
       const item={
         id:id||('m_'+crypto.randomUUID()),
         name,
         price:Math.max(0,Math.round(Number(document.getElementById('mfPrice')?.value||0))),
         category:document.getElementById('mfCategory')?.value||'จานหลัก',
         emoji:document.getElementById('mfEmoji')?.value||'🍽️',
-        imageUrl:(document.getElementById('mfImage')?.value||'').trim(),
+        imageUrl:rawImg,
         desc:document.getElementById('mfDesc')?.value||'',
         customAddons:parseCustomAddons(document.getElementById('mfAddons')?.value),
         stockId:document.getElementById('mfStock')?.value||'',
@@ -2176,6 +2174,11 @@ document.addEventListener('click', async event => {
     if (action === 'save-settings') {
       const nextApi=(document.getElementById('cfgApi')?.value||'').trim();
       if(nextApi) localStorage.setItem(STORAGE.api,nextApi);
+      const staffPinVal=(document.getElementById('cfgStaffPin')?.value||'').trim();
+      const managerPinVal=(document.getElementById('cfgManagerPin')?.value||'').trim();
+      if (staffPinVal && managerPinVal && staffPinVal === managerPinVal) {
+        return toast('PIN พนักงานและผู้จัดการต้องไม่เหมือนกัน', 'warn');
+      }
       const config={
         shopName:document.getElementById('cfgShop')?.value||'',
         receiverName:document.getElementById('cfgReceiver')?.value||'',
@@ -2193,14 +2196,12 @@ document.addEventListener('click', async event => {
         spicyOptions:(document.getElementById('cfgSpicyOptions')?.value||'').split(',').map(x=>x.trim()).filter(Boolean)
       };
       const secret=(document.getElementById('cfgWebhook')?.value||'').trim();
-      const staff=(document.getElementById('cfgStaffPin')?.value||'').trim();
-      const manager=(document.getElementById('cfgManagerPin')?.value||'').trim();
       if(secret) config.webhookSecret=secret;
-      if(staff) config.staffPin=staff;
-      if(manager) config.managerPin=manager;
+      if(staffPinVal) config.staffPin=staffPinVal;
+      if(managerPinVal) config.managerPin=managerPinVal;
       await staffCommand('saveConfig',{config},'กำลังบันทึกการตั้งค่าร้าน...');
-      if(staff && staffRole!=='manager') sessionStorage.setItem(STORAGE.pin,staff);
-      if(manager && staffRole==='manager') sessionStorage.setItem(STORAGE.pin,manager);
+      if(staffPinVal && staffRole!=='manager') runtimeStaffPin=staffPinVal;
+      if(managerPinVal && staffRole==='manager') runtimeStaffPin=managerPinVal;
       toast('บันทึกการตั้งค่าแล้ว','success'); return render();
     }
     if (action === 'close-shift') {
@@ -2266,10 +2267,15 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+window.addEventListener('beforeunload', () => {
+  runtimeStaffPin = '';
+});
+
 render();
 loadData(true, 'กำลังโหลดข้อมูลร้าน...').then(() => {
   startBackgroundRefresh();
 });
+
 setInterval(()=>{
   if(!activeQrPaymentModal) return;
   const el=document.getElementById('qrCountdown');
