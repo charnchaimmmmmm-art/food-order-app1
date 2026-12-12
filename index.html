@@ -46,7 +46,7 @@
   </header>
 
   <main id="appRoot" class="flex-1 w-full no-print"></main>
-  <div id="modalRoot" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4"></div>
+  <div id="modalRoot" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-3 sm:p-4"></div>
   <div id="loadingModalRoot" class="fixed inset-0 z-[60] hidden items-center justify-center bg-black/55 backdrop-blur-[1px] p-4"></div>
   <div id="receiptPrintArea" class="hidden max-w-md mx-auto bg-white p-6"></div>
 
@@ -310,6 +310,11 @@ function clearSnapshot() {
   localStorage.removeItem(STORAGE.ordersHistory);
 }
 
+function queueSortValue(queueNo) {
+  const m = String(queueNo || '').trim().match(/^A(\d+)$/i);
+  return m ? Number(m[1]) : 999999;
+}
+
 function getCustomerOrdersToDisplay() {
   const history = readCustomerHistoryList();
   return history
@@ -327,7 +332,13 @@ function getCustomerOrdersToDisplay() {
         cancelledAt: cancelInfo.at
       };
     })
-    .filter(o => o.status !== 'picked_up');
+    .filter(o => o.status !== 'picked_up')
+    .sort((a, b) => {
+      const qa = queueSortValue(a.queueNo);
+      const qb = queueSortValue(b.queueNo);
+      if (qa !== qb) return qa - qb;
+      return Number(a.updatedAtMs || 0) - Number(b.updatedAtMs || 0);
+    });
 }
 
 async function syncCustomerOrdersFromServer() {
@@ -610,7 +621,10 @@ function customerView() {
   const total = cart.reduce((s,x) => s + Number(x.price || 0) * Number(x.qty || 1), 0);
   const qty = cart.reduce((s,x) => s + Number(x.qty || 1), 0);
   const myOrders = getCustomerOrdersToDisplay();
-  const latestOrder = myOrders[0] || null;
+  const latestOrder = myOrders[myOrders.length - 1] || null;
+  const combinedTotal = myOrders
+    .filter(o => o.status !== 'cancelled')
+    .reduce((s, o) => s + Number(o.total || 0), 0);
 
   return `
     <div class="max-w-3xl mx-auto bg-white min-h-screen shadow-sm ${qty ? 'pb-24' : 'pb-8'}">
@@ -625,6 +639,7 @@ function customerView() {
         </button>
         <div class="absolute top-3 right-3 flex gap-1.5">
           <button data-act="refresh" class="px-2.5 py-1.5 rounded-full bg-white/95 text-xs font-medium">🔄 อัปเดต</button>
+          ${myOrders.length > 1 ? `<button data-act="combined-receipt" class="px-2.5 py-1.5 rounded-full bg-emerald-600 text-white text-xs font-medium">🧾 บิลรวม (${myOrders.length})</button>` : ''}
           ${latestOrder ? `<button data-act="receipt" data-id="${esc(latestOrder.id)}" class="w-8 h-8 rounded-full bg-white/95 text-xs">🧾</button>` : ''}
         </div>
         <div class="-mt-11 relative text-center">
@@ -645,11 +660,16 @@ function customerView() {
       ${searchQuery ? `<div class="px-4 py-2"><input id="searchInput" value="${esc(searchQuery)}" placeholder="ค้นหาเมนู" class="w-full border rounded-xl px-3 py-2 text-sm"></div>` : ''}
 
       ${myOrders.length ? `
-        <div class="mx-4 mt-4 space-y-2">
-          <div class="flex items-center justify-between text-xs text-slate-500 px-1">
-            <span>🧾 บิลของคุณ (${myOrders.length} รายการ)</span>
-            <span>สั่งเพิ่มได้โดยบิลเดิมไม่หาย</span>
+        <div class="mx-4 mt-4 p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+          <div class="flex items-center justify-between gap-2 px-0.5 flex-wrap">
+            <div class="text-xs font-semibold text-slate-800">
+              🧾 บิลรวมของคุณ (${myOrders.length} รอบ • รวม ฿${money(combinedTotal)})
+            </div>
+            <button data-act="combined-receipt" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-semibold">
+              ดูใบเสร็จรวม
+            </button>
           </div>
+          <div class="text-[11px] text-slate-500 px-0.5">แต่ละรอบแยกคิวและรอตามลำดับคิวจริง</div>
           ${myOrders.map(ord => {
             const isCancelled = ord.status === 'cancelled';
             const cancelInfo = isCancelled ? getOrderCancelInfo(ord) : { reason: '', at: '' };
@@ -688,7 +708,7 @@ function customerView() {
       <section class="px-4 pb-6">
         <div class="p-4 rounded-2xl bg-slate-50 border">
           <div class="flex items-center justify-between mb-2">
-            <h2 class="font-bold text-sm">📢 สถานะคิวหน้าร้าน</h2>
+            <h2 class="font-bold text-sm">📢 สถานะคิวหน้าร้าน (เรียงตามลำดับคิว)</h2>
             <button data-act="refresh" class="text-xs text-emerald-700 underline">กดเพื่ออัปเดตคิว</button>
           </div>
           ${isLoadingData && !state.orders.length
@@ -748,7 +768,7 @@ function statusText(status) {
 }
 function customerInfoModal() {
   openModal(`<div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-3">
-    <div class="flex justify-between"><b>ข้อมูลลูกค้าบนใบเสร็จ</b><button data-act="close" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500">✕</button></div>
+    <div class="flex justify-between items-center"><b>ข้อมูลลูกค้าบนใบเสร็จ</b><button data-act="close" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500">✕</button></div>
     <div>
       <label class="block text-xs mb-1">ชื่อผู้สั่ง</label>
       <input id="customerNameInput" value="${esc(customerName)}" class="w-full border rounded-xl p-2 text-sm" placeholder="ชื่อ-นามสกุล">
@@ -955,35 +975,41 @@ function openQr(order) {
   const payload = promptPayPayload(promptpay, transferAmount);
   const hasQrSource = Boolean(payload || state.config.qrImageUrl);
 
-  openModal(`<div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-3 text-center">
-    <div class="flex justify-between items-center gap-2">
-      <b>ชำระเงินคิว ${esc(order.queueNo)}</b>
-      <button type="button" data-act="close-qr" aria-label="ปิดหน้าต่าง QR" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 font-bold text-base flex items-center justify-center shrink-0">✕</button>
+  openModal(`<div class="bg-white rounded-2xl max-w-sm w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+    <div class="px-4 py-3 border-b bg-white flex justify-between items-center gap-2 shrink-0">
+      <b class="text-sm sm:text-base">ชำระเงินคิว ${esc(order.queueNo)}</b>
+      <button type="button" data-act="close-qr" aria-label="ปิดหน้าต่าง QR" class="px-3 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 active:scale-95 text-slate-800 font-bold text-xs shrink-0">✕ ปิด</button>
     </div>
-    <div class="text-2xl font-bold text-emerald-700">฿${esc(displayAmt)}</div>
-    ${hasPenny ? `<div class="text-[11px] text-slate-500">ยอดอาหาร ฿${money(baseAmount)} • เศษตรวจสอบยอดโอนไม่ซ้ำคิวอื่น</div>` : ''}
-    <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs text-left leading-relaxed">
-      <b>แจ้งเตือนการชำระเงิน:</b> หากลูกค้าเลือกจ่ายผ่าน QR Code ทางร้านขออนุญาตสุ่มปัดเศษสตางค์เพื่อใช้แยกและตรวจสอบยอดโอนไม่ให้ซ้ำกับคิวอื่น หากลูกค้าไม่สะดวกโอนตามยอดเศษ สามารถเปลี่ยนวิธีชำระเป็น <b>ชำระหน้าร้าน (เงินสด)</b> ได้ทันทีครับ
+
+    <div class="p-4 space-y-2.5 text-center overflow-y-auto flex-1">
+      <div class="text-2xl font-bold text-emerald-700">฿${esc(displayAmt)}</div>
+      ${hasPenny ? `<div class="text-[11px] text-slate-500">ยอดอาหาร ฿${money(baseAmount)} • เศษตรวจสอบยอดโอนไม่ซ้ำคิวอื่น</div>` : ''}
+      <div class="p-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] text-left leading-snug">
+        <b>แจ้งเตือนการชำระเงิน:</b> ระบบสุ่มปัดเศษสตางค์เพื่อแยกยอดโอนไม่ให้ซ้ำคิว หากไม่สะดวกโอนตามยอดเศษ สามารถเปลี่ยนเป็น <b>ชำระหน้าร้าน (เงินสด)</b> ได้ทันทีครับ
+      </div>
+      <div id="qrCountdown" class="text-xs font-semibold text-amber-700">เวลาชำระ 05:00</div>
+      <div class="w-40 h-40 mx-auto border rounded-xl flex items-center justify-center overflow-hidden bg-white">
+        ${hasQrSource
+          ? `<canvas id="qrCanvasEl" width="160" height="160" class="w-40 h-40"></canvas>`
+          : '<div class="p-3 text-xs text-slate-500">ยังไม่ได้ตั้งค่าพร้อมเพย์หรือ QR สำรอง<br>กรุณาโอนตามเลขบัญชีหรือแจ้งพนักงาน</div>'}
+      </div>
+      <p class="text-[11px] text-slate-500">กรุณาโอนให้ตรงกับยอด <b>฿${esc(displayAmt)}</b> ระบบจะอัปเดตสถานะให้อัตโนมัติเมื่อยืนยันยอดแล้วครับ</p>
+      ${promptpay ? `<div class="text-xs text-slate-600">พร้อมเพย์: ${esc(promptpay)}</div>` : ''}
+      ${state.config.bankAccountNo ? `<div class="text-xs text-slate-600">${esc(state.config.bankName || '')}: ${esc(state.config.bankAccountNo)}</div>` : ''}
+      <div class="flex gap-1.5 justify-center flex-wrap">
+        ${hasQrSource ? `<button type="button" data-act="download-qr" class="px-2.5 py-1.5 bg-sky-600 text-white rounded-lg text-xs font-medium">ดาวน์โหลด QR</button>` : ''}
+        ${promptpay ? `<button type="button" data-act="copy" data-value="${esc(promptpay)}" class="px-2.5 py-1.5 bg-slate-100 rounded-lg text-xs">คัดลอกพร้อมเพย์</button>` : ''}
+        ${state.config.bankAccountNo ? `<button type="button" data-act="copy" data-value="${esc(state.config.bankAccountNo)}" class="px-2.5 py-1.5 bg-slate-100 rounded-lg text-xs">คัดลอกเลขบัญชี</button>` : ''}
+        <button type="button" data-act="copy" data-value="${esc(displayAmt)}" class="px-2.5 py-1.5 bg-slate-100 rounded-lg text-xs">คัดลอกยอด</button>
+        ${hasQrSource ? `<button type="button" data-act="reload-qr" class="px-2.5 py-1.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg text-xs">วาด QR ใหม่</button>` : ''}
+      </div>
+      <button type="button" data-act="check-payment" data-id="${esc(order.id)}" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold">ตรวจสอบการชำระเงิน</button>
+      <button type="button" data-act="switch-pay-method" data-id="${esc(order.id)}" data-method="cash" class="w-full py-2 rounded-xl bg-amber-100 border border-amber-300 text-amber-900 text-xs font-semibold">เปลี่ยนวิธีชำระเป็น: ชำระหน้าร้าน (เงินสด)</button>
     </div>
-    <div id="qrCountdown" class="text-xs font-medium text-amber-700">เวลาชำระ 05:00</div>
-    <div class="w-48 h-48 mx-auto border rounded-xl flex items-center justify-center overflow-hidden bg-white">
-      ${hasQrSource
-        ? `<canvas id="qrCanvasEl" width="192" height="192" class="w-48 h-48"></canvas>`
-        : '<div class="p-3 text-xs text-slate-500">ยังไม่ได้ตั้งค่าพร้อมเพย์หรือ QR สำรอง<br>กรุณาโอนตามเลขบัญชีหรือแจ้งพนักงาน</div>'}
+
+    <div class="px-4 py-3 border-t bg-slate-50 shrink-0">
+      <button type="button" data-act="close-qr" class="w-full py-3 rounded-xl bg-slate-800 hover:bg-slate-900 active:scale-[0.99] text-white text-sm font-bold shadow">✕ ปิดหน้าต่าง QR</button>
     </div>
-    <p class="text-[11px] text-slate-500">กรุณาโอนให้ตรงกับยอด <b>฿${esc(displayAmt)}</b> ระบบจะอัปเดตสถานะให้อัตโนมัติและเริ่มปรุงเมื่อยืนยันยอดแล้วครับ</p>
-    ${promptpay ? `<div class="text-xs text-slate-600">พร้อมเพย์: ${esc(promptpay)}</div>` : ''}
-    ${state.config.bankAccountNo ? `<div class="text-xs text-slate-600">${esc(state.config.bankName || '')}: ${esc(state.config.bankAccountNo)}</div>` : ''}
-    <div class="flex gap-2 justify-center flex-wrap">
-      ${hasQrSource ? `<button type="button" data-act="download-qr" class="px-3 py-1.5 bg-sky-600 text-white rounded-lg text-xs font-medium">ดาวน์โหลด QR</button>` : ''}
-      ${promptpay ? `<button type="button" data-act="copy" data-value="${esc(promptpay)}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกพร้อมเพย์</button>` : ''}
-      ${state.config.bankAccountNo ? `<button type="button" data-act="copy" data-value="${esc(state.config.bankAccountNo)}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกเลขบัญชี</button>` : ''}
-      <button type="button" data-act="copy" data-value="${esc(displayAmt)}" class="px-3 py-1 bg-slate-100 rounded text-xs">คัดลอกยอด</button>
-      ${hasQrSource ? `<button type="button" data-act="reload-qr" class="px-3 py-1 bg-amber-50 border border-amber-200 text-amber-800 rounded text-xs">วาด QR ใหม่</button>` : ''}
-    </div>
-    <button type="button" data-act="check-payment" data-id="${esc(order.id)}" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold">ตรวจสอบการชำระเงิน</button>
-    <button type="button" data-act="switch-pay-method" data-id="${esc(order.id)}" data-method="cash" class="w-full py-2 rounded-xl bg-amber-100 border border-amber-300 text-amber-900 text-xs font-semibold">เปลี่ยนวิธีชำระเป็น: ชำระหน้าร้าน (เงินสด)</button>
-    <button type="button" data-act="close-qr" class="w-full py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 active:scale-[0.99] text-slate-800 text-sm font-semibold">✕ ปิดหน้าต่าง QR</button>
   </div>`);
 
   if (hasQrSource) {
@@ -1114,6 +1140,84 @@ function renderReceiptHtml(order) {
   </div>`;
 }
 
+function renderCombinedReceiptHtml(ordersList) {
+  const list = Array.isArray(ordersList) ? ordersList : [];
+  const first = list[0] || {};
+  const displayName = pickRealName([first.customerName, customerName]) || 'ลูกค้า';
+  const addrText = String(first.customerAddress || customerAddress || '').trim();
+  const phoneText = String(first.customerPhone || customerPhone || '').trim();
+
+  const activeOrders = list.filter(o => o.status !== 'cancelled');
+  const combinedTotal = activeOrders.reduce((s, o) => s + Number(o.total || 0), 0);
+
+  return `<div class="space-y-3 text-slate-900">
+    <div class="text-center border-b pb-3">
+      <b class="text-lg">${esc(state.config.shopName || 'ร้านอาหาร')}</b>
+      ${state.config.shopAddress ? `<div class="text-xs">${esc(state.config.shopAddress)}</div>` : ''}
+      ${state.config.shopPhone ? `<div class="text-xs">${esc(state.config.shopPhone)}</div>` : ''}
+      <div class="text-xs font-semibold text-emerald-700 mt-1">ใบเสร็จรวม (${list.length} รอบ • แยกตามลำดับคิว)</div>
+    </div>
+
+    <div class="text-xs space-y-1 border-b pb-2">
+      <div><b>ลูกค้า:</b> ${esc(displayName)}</div>
+      ${phoneText ? `<div><b>เบอร์โทร:</b> ${esc(phoneText)}</div>` : ''}
+      ${addrText ? `<div class="leading-snug"><b>ที่อยู่:</b> ${esc(addrText)}</div>` : ''}
+    </div>
+
+    <div class="space-y-3">${list.map((ord, idx) => {
+      const isCancelled = ord.status === 'cancelled';
+      const cancelInfo = isCancelled ? getOrderCancelInfo(ord) : { reason: '', at: '' };
+      const items = Array.isArray(ord.items) ? ord.items : [];
+      return `
+        <div class="p-2.5 rounded-xl border ${isCancelled ? 'bg-rose-50/70 border-rose-200' : 'bg-slate-50 border-slate-200'} space-y-1.5">
+          <div class="flex justify-between items-center text-xs font-bold">
+            <span>รอบที่ ${idx + 1} • คิว ${esc(ord.queueNo)}</span>
+            <span class="${isCancelled ? 'text-rose-700' : 'text-emerald-700'}">${statusText(ord.status)}</span>
+          </div>
+          ${ord.createdAt ? `<div class="text-[11px] text-slate-500">เวลาสั่ง: ${esc(ord.createdAt)} • ${ord.payMethod === 'qr' ? 'QR/โอน' : 'เงินสด'}</div>` : ''}
+          ${isCancelled ? `<div class="text-xs text-rose-700"><b>เหตุผลที่ยกเลิก:</b> ${esc(cancelInfo.reason || 'ไม่ระบุเหตุผล')}</div>` : ''}
+          ${items.length ? `<div class="space-y-1 pt-1 border-t border-slate-200/80">${items.map(item => `
+            <div class="flex justify-between text-xs">
+              <span>${esc(item.name)} × ${Number(item.qty || 1)}${item.spicy ? ` (${esc(item.spicy)})` : ''}</span>
+              <b>฿${money(Number(item.price || 0) * Number(item.qty || 1))}</b>
+            </div>
+          `).join('')}</div>` : ''}
+          <div class="flex justify-between text-xs font-semibold pt-1 border-t border-slate-200/80">
+            <span>ยอดรอบนี้</span>
+            <span>${isCancelled ? 'ยกเลิก (฿0)' : `฿${money(ord.total)}`}</span>
+          </div>
+        </div>`;
+    }).join('')}</div>
+
+    <div class="flex justify-between font-bold text-base border-t pt-2.5">
+      <span>ยอดรวมสุทธิ (เฉพาะบิลที่ใช้งาน)</span>
+      <span class="text-emerald-700">฿${money(combinedTotal)}</span>
+    </div>
+  </div>`;
+}
+
+function openCombinedReceipt() {
+  const list = getCustomerOrdersToDisplay();
+  if (!list.length) {
+    toast('ยังไม่มีบิลของคุณ', 'warn');
+    return;
+  }
+  const html = renderCombinedReceiptHtml(list);
+  document.getElementById('receiptPrintArea').innerHTML = html;
+  openModal(`<div class="bg-white rounded-2xl max-w-sm w-full max-h-[90vh] flex flex-col overflow-hidden">
+    <div class="px-4 py-3 border-b flex justify-between items-center shrink-0">
+      <b class="text-sm">ใบเสร็จรวมของฉัน</b>
+      <button data-act="close" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500">✕</button>
+    </div>
+    <div class="p-4 overflow-y-auto flex-1">${html}</div>
+    <div class="px-4 py-3 border-t bg-slate-50 flex gap-2 shrink-0">
+      <button data-act="print" class="flex-1 py-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold">พิมพ์บิลรวม</button>
+      <button data-act="print-thermal" class="py-2 px-3 rounded-xl bg-slate-800 text-white text-xs">80mm</button>
+      <button data-act="close" class="px-3 py-2 rounded-xl bg-slate-200 text-slate-800 text-sm">ปิด</button>
+    </div>
+  </div>`);
+}
+
 function editReceiptCustomerModal(orderId) {
   const snap = getSnapshot(orderId) || {};
   const live = state.orders.find(o => o.id === orderId) || {};
@@ -1123,7 +1227,7 @@ function editReceiptCustomerModal(orderId) {
   const addrVal = live.customerAddress || snap.customerAddress || customerAddress || '';
 
   openModal(`<div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-3">
-    <div class="flex justify-between"><b>แก้ไขข้อมูลลูกค้าบนใบเสร็จ</b><button data-act="receipt" data-id="${esc(orderId)}" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500">✕</button></div>
+    <div class="flex justify-between items-center"><b>แก้ไขข้อมูลลูกค้าบนใบเสร็จ</b><button data-act="receipt" data-id="${esc(orderId)}" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500">✕</button></div>
     <div>
       <label class="block text-xs mb-1">ชื่อผู้สั่ง</label>
       <input id="editRcptName" value="${esc(nameVal)}" class="w-full border rounded-xl p-2 text-sm" placeholder="ชื่อ-นามสกุล">
@@ -1237,7 +1341,7 @@ async function openReceipt(orderId) {
   const receipt = renderReceiptHtml(order);
 
   document.getElementById('receiptPrintArea').innerHTML = receipt;
-  openModal(`<div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4">
+  openModal(`<div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4 max-h-[90vh] overflow-y-auto">
     <div id="receiptPreviewBox">${receipt}</div>
     ${canEditCustomer ? `<button data-act="edit-receipt-customer" data-id="${esc(order.id)}" class="w-full py-2 rounded-xl bg-slate-100 border border-slate-200 text-slate-800 text-xs font-semibold">✏️ กรอก / แก้ไขชื่อ ที่อยู่ เบอร์โทรบนใบเสร็จ</button>` : ''}
     <div class="flex gap-2">
@@ -1607,6 +1711,7 @@ document.addEventListener('click', async event => {
     if (action === 'customize') return customizeModal(id);
     if (action === 'checkout') return checkoutModal();
     if (action === 'receipt') return openReceipt(id);
+    if (action === 'combined-receipt') return openCombinedReceipt();
     if (action === 'edit-receipt-customer') return editReceiptCustomerModal(id);
     if (action === 'save-receipt-customer') return saveReceiptCustomerInfo(id);
     if (action === 'qr') {
