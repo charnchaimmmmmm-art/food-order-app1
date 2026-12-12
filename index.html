@@ -66,11 +66,21 @@ const STORAGE = {
   orderId: 'thai_food_customer_order_id_v4',
   orderData: 'thai_food_customer_order_data_v4',
   ordersHistory: 'thai_food_customer_orders_history_v4',
-  customerProfile: 'thai_food_customer_profile_v4'
+  customerProfile: 'thai_food_customer_profile_v4',
+  pendingIdem: 'thai_food_pending_idempotency_v4'
 };
 
+const FOOD_PRESET_IMAGES = [
+  { label: 'ผัดกะเพรา', url: 'https://images.unsplash.com/photo-1562565652-a0d8f0c59eb4?auto=format&fit=crop&w=600&q=75' },
+  { label: 'แกงป่า/ต้มยำ', url: 'https://images.unsplash.com/photo-1548943487-a2e4e43b4853?auto=format&fit=crop&w=600&q=75' },
+  { label: 'อาหารจานผัด', url: 'https://images.unsplash.com/photo-1512058564366-18510be2db19?auto=format&fit=crop&w=600&q=75' },
+  { label: 'ยำ/ส้มตำ/สลัด', url: 'https://images.unsplash.com/photo-1540420773420-3366772f4999?auto=format&fit=crop&w=600&q=75' },
+  { label: 'เมนูทอด/ย่าง', url: 'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?auto=format&fit=crop&w=600&q=75' },
+  { label: 'ข้าวหน้าต่าง ๆ', url: 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=600&q=75' }
+];
+
 const MAX_QTY = 15;
-const MAX_SAVED_CUSTOMER_ORDERS = 15;
+const MAX_SAVED_CUSTOMER_ORDERS = 20;
 let soundEnabled = localStorage.getItem(STORAGE.sound) !== '0';
 let staffUnlocked = sessionStorage.getItem(STORAGE.unlocked) === '1';
 let staffRole = sessionStorage.getItem(STORAGE.role) || '';
@@ -229,11 +239,46 @@ function closeLoadingModal(force=false) {
   box.classList.remove('flex');
   box.innerHTML = '';
 }
-function clearCartState() {
-  cart = [];
+
+/* ----------------------------- Idempotency Key ----------------------------- */
+
+function cartFingerprint(items, payMethod) {
+  const normalized = (items || []).map(x => ({
+    menuId: x.menuId,
+    qty: Number(x.qty || 1),
+    price: Number(x.price || 0),
+    spicy: x.spicy || '',
+    addons: [...(x.addons || [])].sort(),
+    note: x.note || ''
+  }));
+  return JSON.stringify({ items: normalized, payMethod });
 }
 
-/* ----------------------------- Customer Orders History ----------------------------- */
+function getOrCreateIdempotencyKey(items, payMethod) {
+  const fp = cartFingerprint(items, payMethod);
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(STORAGE.pendingIdem) || 'null');
+    if (saved && saved.fp === fp && saved.key) {
+      return saved.key;
+    }
+  } catch (_) {}
+  const key = 'idem_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10);
+  try {
+    sessionStorage.setItem(STORAGE.pendingIdem, JSON.stringify({ fp, key }));
+  } catch (_) {}
+  return key;
+}
+
+function clearPendingIdempotencyKey() {
+  sessionStorage.removeItem(STORAGE.pendingIdem);
+}
+
+function clearCartState() {
+  cart = [];
+  clearPendingIdempotencyKey();
+}
+
+/* ----------------------------- Customer Orders History & Lookup ----------------------------- */
 
 function readCustomerHistoryList() {
   try {
@@ -341,10 +386,14 @@ function getCustomerOrdersToDisplay() {
     });
 }
 
-async function syncCustomerOrdersFromServer() {
+async function syncCustomerOrdersFromServer(extraLookup=null) {
   if (staffUnlocked || isSyncingCustomerOrders) return;
   const history = readCustomerHistoryList().filter(x => x.id && x.customerToken);
-  if (!history.length) return;
+  const phoneFilter = String(extraLookup?.phone || customerPhone || '').replace(/\D/g, '');
+  const queueFilter = String(extraLookup?.queueNo || '').trim();
+  const orderIdFilter = String(extraLookup?.orderId || '').trim();
+
+  if (!history.length && !phoneFilter && !queueFilter && !orderIdFilter) return [];
 
   isSyncingCustomerOrders = true;
   try {
@@ -354,23 +403,93 @@ async function syncCustomerOrdersFromServer() {
       cache: 'no-store',
       body: JSON.stringify({
         action: 'getMyOrders',
-        orders: history.slice(0, 10).map(x => ({
+        includePickedUp: true,
+        phone: phoneFilter,
+        queueNo: queueFilter,
+        orderId: orderIdFilter,
+        orders: history.slice(0, 15).map(x => ({
           orderId: x.id,
           customerToken: x.customerToken
         }))
       })
     });
     const json = await res.json();
+    const matched = [];
     if (json?.ok && Array.isArray(json.orders)) {
       json.orders.forEach(srvOrder => {
         if (srvOrder && srvOrder.id) {
           saveSnapshot(srvOrder);
+          matched.push(srvOrder);
         }
       });
     }
-  } catch (_) {}
-  finally {
+    return matched;
+  } catch (_) {
+    return [];
+  } finally {
     isSyncingCustomerOrders = false;
+  }
+}
+
+function openLookupBillsModal() {
+  openModal(`<div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-3">
+    <div class="flex justify-between items-center border-b pb-2">
+      <b class="text-sm">ค้นหา / กู้คืนบิลย้อนหลัง</b>
+      <button data-act="open-my-bills-modal" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500">✕</button>
+    </div>
+    <p class="text-xs text-slate-500">กรอกเบอร์โทร เลขคิว (เช่น A12) หรือรหัสบิล เพื่อดึงบิลกลับมาที่เครื่องนี้</p>
+    <div>
+      <label class="block text-xs mb-1">เบอร์โทรศัพท์</label>
+      <input id="lookupPhone" type="tel" value="${esc(customerPhone)}" class="w-full border rounded-xl p-2 text-sm" placeholder="08x-xxx-xxxx">
+    </div>
+    <div class="grid grid-cols-2 gap-2">
+      <div>
+        <label class="block text-xs mb-1">เลขคิว</label>
+        <input id="lookupQueue" class="w-full border rounded-xl p-2 text-sm" placeholder="เช่น A1">
+      </div>
+      <div>
+        <label class="block text-xs mb-1">รหัสบิล (Order ID)</label>
+        <input id="lookupOrderId" class="w-full border rounded-xl p-2 text-sm" placeholder="ord_...">
+      </div>
+    </div>
+    <button data-act="submit-lookup-bills" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold">ค้นหาบิล</button>
+  </div>`);
+}
+
+async function submitLookupBills() {
+  const phone = (document.getElementById('lookupPhone')?.value || '').trim();
+  const queueNo = (document.getElementById('lookupQueue')?.value || '').trim();
+  const orderId = (document.getElementById('lookupOrderId')?.value || '').trim();
+
+  if (!phone && !queueNo && !orderId) {
+    toast('กรอกเบอร์โทร เลขคิว หรือรหัสบิลอย่างน้อย 1 อย่างครับ', 'warn');
+    return;
+  }
+
+  openLoadingModal('กำลังค้นหาบิล...', 'กำลังตรวจสอบข้อมูลบิลจากเซิร์ฟเวอร์');
+  try {
+    const serverFound = await syncCustomerOrdersFromServer({ phone, queueNo, orderId });
+    const qNorm = queueNo.toLowerCase();
+    const pNorm = phone.replace(/\D/g, '');
+    const idNorm = orderId.toLowerCase();
+
+    const localFallback = (state.orders || []).filter(o => {
+      const matchId = idNorm && String(o.id || '').toLowerCase().includes(idNorm);
+      const matchQueue = qNorm && String(o.queueNo || '').toLowerCase() === qNorm;
+      const matchPhone = pNorm && String(o.customerPhone || '').replace(/\D/g, '').includes(pNorm);
+      return matchId || matchQueue || matchPhone;
+    });
+    localFallback.forEach(o => saveSnapshot(o));
+
+    const totalFound = serverFound.length || localFallback.length;
+    if (totalFound > 0) {
+      toast(`พบบิล ${totalFound} รายการและบันทึกไว้ในเครื่องแล้ว`, 'success');
+      openMyBillsModal();
+    } else {
+      toast('ไม่พบบิลที่ตรงกับข้อมูลที่ระบุ', 'warn');
+    }
+  } finally {
+    closeLoadingModal();
   }
 }
 
@@ -616,7 +735,6 @@ function getOrderCancelInfo(order) {
 
 function openMyBillsModal() {
   const myOrders = getCustomerOrdersToDisplay();
-  const activeOrders = myOrders.filter(o => !['picked_up','cancelled'].includes(o.status));
   const combinedTotal = myOrders
     .filter(o => o.status !== 'cancelled')
     .reduce((s, o) => s + Number(o.total || 0), 0);
@@ -627,7 +745,10 @@ function openMyBillsModal() {
         <b class="text-sm">🧾 บิลของฉัน (${myOrders.length} บิล)</b>
         <div class="text-xs text-emerald-700 font-semibold">ยอดรวมสุทธิ ฿${money(combinedTotal)}</div>
       </div>
-      <button data-act="close" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500">✕</button>
+      <div class="flex items-center gap-1">
+        <button data-act="open-lookup-bills" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium">ค้นหาบิล</button>
+        <button data-act="close" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500">✕</button>
+      </div>
     </div>
     <div class="text-[11px] text-slate-500">แต่ละรอบแยกคิวและรอตามลำดับคิวจริง (รับอาหารแล้วก็ยังกดดูบิลและใบเสร็จรวมได้)</div>
     ${myOrders.length ? `
@@ -661,7 +782,10 @@ function openMyBillsModal() {
       <button data-act="combined-receipt" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold">
         ดูใบเสร็จรวมทั้งหมด
       </button>
-    ` : `<div class="p-6 text-center text-xs text-slate-400">${activeOrders.length ? '' : 'ยังไม่มีบิล'}</div>`}
+    ` : `<div class="p-6 text-center space-y-2">
+      <div class="text-xs text-slate-400">ยังไม่มีบิลในเครื่องนี้</div>
+      <button data-act="open-lookup-bills" class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-medium">ค้นหาบิลย้อนหลัง</button>
+    </div>`}
   </div>`);
 }
 
@@ -736,7 +860,9 @@ function customerView() {
           <button data-act="combined-receipt" class="px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
             ใบเสร็จรวม
           </button>
-        ` : ''}
+        ` : `<button data-act="open-lookup-bills" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium">
+          🔎 ค้นหาบิลของฉัน
+        </button>`}
       </div>
 
       <div class="sticky top-0 z-20 bg-white border-b px-4 py-2 flex gap-2 overflow-x-auto no-scrollbar">
@@ -1546,16 +1672,21 @@ function menuAdminView() {
       ${state.menu.map(m=>{
         const stock = menuStockStatus(m);
         return `<div class="py-2 border-b flex justify-between gap-2">
-        <div>
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <b class="text-sm">${esc(m.name)}</b>
-            <span class="text-emerald-700">฿${money(m.price)}</span>
-            ${m.soldOut ? `<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px]">หมด</span>` : ''}
+        <div class="flex items-center gap-2.5">
+          <div class="w-12 h-12 rounded-xl bg-slate-100 border overflow-hidden flex items-center justify-center text-xl shrink-0">
+            ${m.imageUrl ? `<img src="${esc(m.imageUrl)}" alt="${esc(m.name)}" class="w-full h-full object-cover">` : esc(m.emoji || '🍽️')}
           </div>
-          <div class="text-xs text-slate-500">${esc(m.category||'')}</div>
-          ${stock && stock.out ? `<div class="text-[10px] text-amber-700">⚠ ${esc(stock.label)} — เติมสต็อกจึงจะเปิดขายได้</div>` : ''}
+          <div>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <b class="text-sm">${esc(m.name)}</b>
+              <span class="text-emerald-700">฿${money(m.price)}</span>
+              ${m.soldOut ? `<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px]">หมด</span>` : ''}
+            </div>
+            <div class="text-xs text-slate-500">${esc(m.category||'')}</div>
+            ${stock && stock.out ? `<div class="text-[10px] text-amber-700">⚠ ${esc(stock.label)} — เติมสต็อกจึงจะเปิดขายได้</div>` : ''}
+          </div>
         </div>
-        <div class="flex gap-1 items-center">
+        <div class="flex gap-1 items-center shrink-0">
           <button data-act="soldout" data-id="${esc(m.id)}" data-value="${m.soldOut?'false':'true'}" class="px-2 py-1 rounded ${m.soldOut?'bg-emerald-50 text-emerald-700':'bg-amber-50 text-amber-700'} text-xs">${m.soldOut?'เปิดขาย':'หมดวันนี้'}</button>
           <button data-act="menu-form" data-id="${esc(m.id)}" class="px-2 py-1 rounded bg-slate-100 text-xs">แก้ไข</button>
           <button data-act="delete-menu" data-id="${esc(m.id)}" class="px-2 py-1 rounded bg-rose-50 text-rose-700 text-xs">ลบ</button>
@@ -1591,9 +1722,47 @@ function menuAdminView() {
     </aside>
   </div>`;
 }
+
+function readCompressedImageFile(file, maxSide=640, quality=0.78) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        let w = img.width || maxSide;
+        let h = img.height || maxSide;
+        if (w > maxSide || h > maxSide) {
+          if (w >= h) {
+            h = Math.round((h * maxSide) / w);
+            w = maxSide;
+          } else {
+            w = Math.round((w * maxSide) / h);
+            h = maxSide;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = () => reject(new Error('อ่านไฟล์รูปภาพไม่ได้'));
+      img.src = reader.result;
+    };
+    reader.onerror = () => reject(new Error('เลือกไฟล์รูปภาพไม่สำเร็จ'));
+    reader.readAsDataURL(file);
+  });
+}
+
 function menuForm(id='') {
   const menu = state.menu.find(m=>String(m.id)===String(id)) || {};
   const custom = (menu.customAddons || []).map(a=>`${a.label}:${Math.round(Number(a.price||0))}`).join(', ');
+  const existingImages = [...new Set([
+    ...state.menu.map(m => m.imageUrl).filter(Boolean),
+    ...FOOD_PRESET_IMAGES.map(p => p.url)
+  ])];
+
   openModal(`<div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-3 max-h-[90vh] overflow-y-auto">
     <div class="flex justify-between items-center"><b>${menu.id?'แก้ไขเมนู':'เพิ่มเมนู'}</b><button data-act="close" class="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-500">✕</button></div>
     <input id="mfName" value="${esc(menu.name||'')}" class="w-full border rounded p-2 text-sm" placeholder="ชื่อเมนู">
@@ -1601,11 +1770,38 @@ function menuForm(id='') {
       <input id="mfPrice" type="number" step="1" value="${Math.round(Number(menu.price??60))}" class="border rounded p-2 text-sm" placeholder="ราคา">
       <select id="mfCategory" class="border rounded p-2 text-sm">${state.categories.map(c=>`<option ${menu.category===c?'selected':''}>${esc(c)}</option>`).join('')}</select>
     </div>
-    <div class="grid grid-cols-2 gap-2">
-      <input id="mfEmoji" value="${esc(menu.emoji||'🍽️')}" class="border rounded p-2 text-sm" placeholder="อีโมจิ">
-      <input id="mfImage" value="${esc(menu.imageUrl||'')}" class="border rounded p-2 text-xs" placeholder="URL รูป">
+
+    <div class="p-3 rounded-xl bg-slate-50 border space-y-2">
+      <div class="flex items-center justify-between">
+        <label class="text-xs font-semibold text-slate-700">ภาพอาหาร</label>
+        <button type="button" data-act="clear-menu-image" class="text-[11px] text-rose-600 hover:underline">ลบรูป</button>
+      </div>
+      <div class="flex items-center gap-3">
+        <div id="mfImagePreview" class="w-16 h-16 rounded-xl bg-white border overflow-hidden flex items-center justify-center text-2xl shrink-0">
+          ${menu.imageUrl ? `<img src="${esc(menu.imageUrl)}" class="w-full h-full object-cover" alt="ตัวอย่างภาพ">` : esc(menu.emoji || '🍽️')}
+        </div>
+        <div class="flex-1 space-y-1.5">
+          <input id="mfFileInput" type="file" accept="image/*" class="block w-full text-[11px] text-slate-600 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:bg-emerald-50 file:text-emerald-700 file:font-medium">
+          <input id="mfImage" value="${esc(menu.imageUrl||'')}" class="w-full border bg-white rounded-lg p-1.5 text-xs" placeholder="หรือวาง URL รูปภาพ">
+        </div>
+      </div>
+      <div>
+        <div class="text-[11px] text-slate-500 mb-1">เลือกจากรูปตัวอย่าง / รูปในร้าน:</div>
+        <div class="grid grid-cols-4 gap-1.5 max-h-28 overflow-y-auto">
+          ${existingImages.slice(0, 12).map((url, idx) => {
+            const preset = FOOD_PRESET_IMAGES.find(p => p.url === url);
+            return `<button type="button" data-act="pick-menu-image" data-url="${esc(url)}" class="group relative aspect-square rounded-lg border overflow-hidden bg-white ${menu.imageUrl === url ? 'ring-2 ring-emerald-600' : ''}" title="${esc(preset?.label || `รูปที่ ${idx + 1}`)}">
+              <img src="${esc(url)}" class="w-full h-full object-cover" loading="lazy" alt="ตัวเลือกรูป">
+            </button>`;
+          }).join('')}
+        </div>
+      </div>
     </div>
-    <input id="mfDesc" value="${esc(menu.desc||'')}" class="w-full border rounded p-2 text-sm" placeholder="คำอธิบาย">
+
+    <div class="grid grid-cols-2 gap-2">
+      <input id="mfEmoji" value="${esc(menu.emoji||'🍽️')}" class="border rounded p-2 text-sm" placeholder="อีโมจิสำรอง">
+      <input id="mfDesc" value="${esc(menu.desc||'')}" class="w-full border rounded p-2 text-sm" placeholder="คำอธิบาย">
+    </div>
     <input id="mfAddons" value="${esc(custom)}" class="w-full border rounded p-2 text-xs" placeholder="ท็อปปิ้งเฉพาะ เช่น ไข่ดาว:10, หมูกรอบ:20">
     <select id="mfStock" class="w-full border rounded p-2 text-xs">
       <option value="">ไม่ผูกสต็อก</option>
@@ -1616,6 +1812,19 @@ function menuForm(id='') {
     <button data-act="save-menu" data-id="${esc(menu.id||'')}" class="w-full p-2.5 rounded-xl bg-emerald-600 text-white text-sm">บันทึกเมนู</button>
   </div>`);
 }
+
+function updateMenuImagePreview(url) {
+  const input = document.getElementById('mfImage');
+  const box = document.getElementById('mfImagePreview');
+  const emoji = document.getElementById('mfEmoji')?.value || '🍽️';
+  if (input) input.value = url || '';
+  if (box) {
+    box.innerHTML = url
+      ? `<img src="${esc(url)}" class="w-full h-full object-cover" alt="ตัวอย่างภาพ">`
+      : esc(emoji);
+  }
+}
+
 function parseCustomAddons(text) {
   return String(text||'').split(',').map((part,index)=>{
     const i=part.lastIndexOf(':');
@@ -1719,6 +1928,8 @@ document.addEventListener('click', async event => {
       return render();
     }
     if (action === 'open-my-bills-modal') return openMyBillsModal();
+    if (action === 'open-lookup-bills') return openLookupBillsModal();
+    if (action === 'submit-lookup-bills') return submitLookupBills();
     if (action === 'open-queue-modal') return openQueueStatusModal();
     if (action === 'customer-info') return customerInfoModal();
     if (action === 'search-toggle') {
@@ -1734,6 +1945,14 @@ document.addEventListener('click', async event => {
     if (action === 'combined-receipt') return openCombinedReceipt();
     if (action === 'edit-receipt-customer') return editReceiptCustomerModal(id);
     if (action === 'save-receipt-customer') return saveReceiptCustomerInfo(id);
+    if (action === 'pick-menu-image') {
+      updateMenuImagePreview(button.dataset.url || '');
+      return;
+    }
+    if (action === 'clear-menu-image') {
+      updateMenuImagePreview('');
+      return;
+    }
     if (action === 'qr') {
       const order = state.orders.find(o=>o.id===id) || getSnapshot(id);
       return openQr(order);
@@ -1818,6 +2037,7 @@ document.addEventListener('click', async event => {
 
       saveCustomerProfile({ name: rawName, phone, address });
       const submitName = rawName || 'ลูกค้า';
+      const idempotencyKey = getOrCreateIdempotencyKey(cart, pay);
 
       isSubmittingOrder = true;
       closeModal();
@@ -1829,7 +2049,9 @@ document.addEventListener('click', async event => {
       try {
         const result=await postApi({
           action:'createOrder',
+          idempotencyKey,
           order:{
+            idempotencyKey,
             customerName: submitName,
             customerPhone: phone,
             customerAddress: address,
@@ -1859,7 +2081,7 @@ document.addEventListener('click', async event => {
         }
       } catch (err) {
         render();
-        toast(err.message || 'ส่งคำสั่งไม่สำเร็จ', 'error');
+        toast((err.message || 'ส่งคำสั่งไม่สำเร็จ') + ' (กดยืนยันใหม่ได้โดยไม่เปิดบิลซ้ำ)', 'error');
       } finally {
         isSubmittingOrder = false;
         closeLoadingModal();
@@ -1891,7 +2113,7 @@ document.addEventListener('click', async event => {
         price:Math.max(0,Math.round(Number(document.getElementById('mfPrice')?.value||0))),
         category:document.getElementById('mfCategory')?.value||'จานหลัก',
         emoji:document.getElementById('mfEmoji')?.value||'🍽️',
-        imageUrl:document.getElementById('mfImage')?.value||'',
+        imageUrl:(document.getElementById('mfImage')?.value||'').trim(),
         desc:document.getElementById('mfDesc')?.value||'',
         customAddons:parseCustomAddons(document.getElementById('mfAddons')?.value),
         stockId:document.getElementById('mfStock')?.value||'',
@@ -2003,19 +2225,30 @@ document.addEventListener('click', async event => {
   }
 });
 
-document.addEventListener('input', event => {
+document.addEventListener('input', async event => {
   if(event.target.id==='searchInput') {
     searchQuery=event.target.value.trim();
     const caret=event.target.selectionStart;
     render();
     const input=document.getElementById('searchInput');
     if(input){input.focus();input.setSelectionRange(caret,caret);}
+  } else if (event.target.id === 'mfImage') {
+    updateMenuImagePreview(event.target.value.trim());
   }
 });
-document.addEventListener('change', event => {
+
+document.addEventListener('change', async event => {
   if(event.target.id==='posDiscount') {
     posDiscount=Math.max(0,Math.round(Number(event.target.value||0)));
     renderPosCartPanel();
+  } else if (event.target.id === 'mfFileInput' && event.target.files?.[0]) {
+    try {
+      const compressed = await readCompressedImageFile(event.target.files[0]);
+      updateMenuImagePreview(compressed);
+      toast('เตรียมรูปอาหารเรียบร้อยแล้ว', 'success');
+    } catch (err) {
+      toast(err.message || 'โหลดรูปไม่สำเร็จ', 'error');
+    }
   }
 });
 
