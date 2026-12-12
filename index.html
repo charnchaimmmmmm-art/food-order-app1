@@ -64,7 +64,8 @@ const STORAGE = {
   tab: 'thai_food_active_tab_v4',
   sound: 'thai_food_sound_enabled_v4',
   orderId: 'thai_food_customer_order_id_v4',
-  orderData: 'thai_food_customer_order_data_v4'
+  orderData: 'thai_food_customer_order_data_v4',
+  customerProfile: 'thai_food_customer_profile_v4'
 };
 
 const MAX_QTY = 15;
@@ -95,11 +96,42 @@ let state = {
   cancelledOrders: []
 };
 
+function loadSavedCustomerProfile() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORAGE.customerProfile) || 'null');
+    if (raw && typeof raw === 'object') {
+      return {
+        name: String(raw.name || '').trim(),
+        address: String(raw.address || '').trim(),
+        phone: String(raw.phone || '').trim()
+      };
+    }
+  } catch (_) {}
+  return { name: '', address: '', phone: '' };
+}
+
+function saveCustomerProfile(profile) {
+  const clean = {
+    name: String(profile?.name || '').trim(),
+    address: String(profile?.address || '').trim(),
+    phone: String(profile?.phone || '').trim()
+  };
+  customerName = clean.name;
+  customerAddress = clean.address;
+  customerPhone = clean.phone;
+  try {
+    localStorage.setItem(STORAGE.customerProfile, JSON.stringify(clean));
+  } catch (_) {}
+}
+
+const initialProfile = loadSavedCustomerProfile();
 let cart = [];
 let posCart = [];
 let selectedCategory = 'ทั้งหมด';
 let searchQuery = '';
-let customerName = '';
+let customerName = initialProfile.name;
+let customerAddress = initialProfile.address;
+let customerPhone = initialProfile.phone;
 let posDiscount = 0;
 let staffOrderFilter = 'all';
 let activeQrPaymentModal = null;
@@ -292,7 +324,15 @@ function applyData(data) {
   const id = localStorage.getItem(STORAGE.orderId);
   if (id) {
     const order = state.orders.find(item => item.id === id);
-    if (order) saveSnapshot({ ...(getSnapshot(id) || {}), ...order });
+    if (order) {
+      const prev = getSnapshot(id) || {};
+      saveSnapshot({
+        ...prev,
+        ...order,
+        customerAddress: order.customerAddress || prev.customerAddress || '',
+        customerPhone: order.customerPhone || prev.customerPhone || ''
+      });
+    }
   }
 }
 async function verifyPin() {
@@ -445,8 +485,8 @@ function customerView() {
             ? `background-image:url('${esc(cfg.bannerImageUrl)}')`
             : 'background:linear-gradient(135deg,#1e293b,#064e3b)'
         }"></div>
-        <button data-act="customer-info" class="absolute top-3 left-3 px-3 py-1.5 rounded-full bg-white text-xs font-semibold">
-          ${esc(customerName || 'สั่งกลับบ้าน')}
+        <button data-act="customer-info" class="absolute top-3 left-3 px-3 py-1.5 rounded-full bg-white text-xs font-semibold shadow-sm">
+          ${esc(customerName || 'กรอกชื่อ / ที่อยู่ / เบอร์โทร')}
         </button>
         <div class="absolute top-3 right-3 flex gap-1.5">
           <button data-act="refresh" class="px-2.5 py-1.5 rounded-full bg-white/95 text-xs font-medium">🔄 อัปเดต</button>
@@ -546,10 +586,20 @@ function statusText(status) {
 }
 function customerInfoModal() {
   openModal(`<div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-3">
-    <div class="flex justify-between"><b>ข้อมูลผู้สั่ง (รับกลับบ้าน)</b><button data-act="close">✕</button></div>
-    <label class="block text-xs">ชื่อผู้สั่ง</label>
-    <input id="customerNameInput" value="${esc(customerName)}" class="w-full border rounded-xl p-2 text-sm" placeholder="ชื่อผู้สั่ง">
-    <button data-act="save-customer-info" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm">บันทึก</button>
+    <div class="flex justify-between"><b>ข้อมูลลูกค้าบนใบเสร็จ</b><button data-act="close">✕</button></div>
+    <div>
+      <label class="block text-xs mb-1">ชื่อผู้สั่ง</label>
+      <input id="customerNameInput" value="${esc(customerName)}" class="w-full border rounded-xl p-2 text-sm" placeholder="ชื่อ-นามสกุล">
+    </div>
+    <div>
+      <label class="block text-xs mb-1">เบอร์โทรศัพท์</label>
+      <input id="customerPhoneInput" type="tel" value="${esc(customerPhone)}" class="w-full border rounded-xl p-2 text-sm" placeholder="เช่น 08x-xxx-xxxx">
+    </div>
+    <div>
+      <label class="block text-xs mb-1">ที่อยู่ (สำหรับพิมพ์ลงใบเสร็จ / ใบกำกับ)</label>
+      <textarea id="customerAddressInput" rows="2" class="w-full border rounded-xl p-2 text-sm" placeholder="บ้านเลขที่ ถนน ตำบล อำเภอ จังหวัด">${esc(customerAddress)}</textarea>
+    </div>
+    <button data-act="save-customer-info" class="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold">บันทึกข้อมูล</button>
   </div>`);
 }
 function customizeModal(menuId) {
@@ -599,8 +649,21 @@ function checkoutModal() {
         </div>
       </div><b>฿${money(item.price * item.qty)}</b>
     </div>`).join('')}</div>
-    <label class="block text-xs">ชื่อผู้สั่ง</label>
-    <input id="checkoutName" value="${esc(customerName)}" class="w-full border rounded-xl p-2 text-sm" placeholder="ชื่อผู้สั่ง">
+    <div class="p-3 rounded-xl bg-slate-50 border space-y-2.5">
+      <div class="text-xs font-semibold text-slate-700">ข้อมูลสำหรับออกใบเสร็จ</div>
+      <div>
+        <label class="block text-xs text-slate-600 mb-1">ชื่อผู้สั่ง</label>
+        <input id="checkoutName" value="${esc(customerName)}" class="w-full border bg-white rounded-xl p-2 text-sm" placeholder="ชื่อผู้สั่ง">
+      </div>
+      <div>
+        <label class="block text-xs text-slate-600 mb-1">เบอร์โทรศัพท์</label>
+        <input id="checkoutPhone" type="tel" value="${esc(customerPhone)}" class="w-full border bg-white rounded-xl p-2 text-sm" placeholder="เบอร์โทรศัพท์ (ไม่บังคับ)">
+      </div>
+      <div>
+        <label class="block text-xs text-slate-600 mb-1">ที่อยู่</label>
+        <textarea id="checkoutAddress" rows="2" class="w-full border bg-white rounded-xl p-2 text-sm" placeholder="ที่อยู่สำหรับพิมพ์ลงใบเสร็จ (ไม่บังคับ)">${esc(customerAddress)}</textarea>
+      </div>
+    </div>
     <label class="block text-xs">วิธีชำระเงิน</label>
     <select id="checkoutPay" class="w-full border rounded-xl p-2 text-sm">
       <option value="qr">พร้อมเพย์ / QR</option><option value="cash">เงินสดที่ร้าน</option>
@@ -780,7 +843,12 @@ async function switchPaymentMethod(orderId, nextMethod) {
       payMethod: nextMethod
     }, 'กำลังเปลี่ยนวิธีชำระเงิน...');
 
-    const updated = { ...snap, ...(result.order || {}) };
+    const updated = {
+      ...snap,
+      ...(result.order || {}),
+      customerAddress: result.order?.customerAddress || snap.customerAddress || '',
+      customerPhone: result.order?.customerPhone || snap.customerPhone || ''
+    };
     saveSnapshot(updated);
     activeQrPaymentModal = null;
     closeModal();
@@ -811,7 +879,14 @@ async function checkPayment(orderId) {
     }, 'กำลังตรวจสอบการชำระเงิน...');
     if (result.paid) {
       clearCartState();
-      if (result.order) saveSnapshot({ ...snap, ...result.order });
+      if (result.order) {
+        saveSnapshot({
+          ...snap,
+          ...result.order,
+          customerAddress: result.order.customerAddress || snap.customerAddress || '',
+          customerPhone: result.order.customerPhone || snap.customerPhone || ''
+        });
+      }
       activeQrPaymentModal = null;
       closeModal();
       render();
@@ -826,14 +901,126 @@ async function checkPayment(orderId) {
     toast(error.message, 'error');
   }
 }
+
+function renderReceiptHtml(order) {
+  const items = Array.isArray(order.items) ? order.items : [];
+  const addrText = String(order.customerAddress || '').trim();
+  const phoneText = String(order.customerPhone || '').trim();
+
+  return `<div class="space-y-3 text-slate-900">
+    <div class="text-center border-b pb-3">
+      <b class="text-lg">${esc(state.config.shopName || 'ร้านอาหาร')}</b>
+      ${state.config.shopAddress ? `<div class="text-xs">${esc(state.config.shopAddress)}</div>` : ''}
+      ${state.config.shopPhone ? `<div class="text-xs">${esc(state.config.shopPhone)}</div>` : ''}
+      <div class="text-xs font-semibold text-emerald-700 mt-1">ใบเสร็จ • คิว ${esc(order.queueNo)}</div>
+    </div>
+    <div class="text-xs space-y-1 border-b pb-2">
+      <div class="flex justify-between gap-2">
+        <span><b>ลูกค้า:</b> ${esc(order.customerName || 'ลูกค้า')}</span>
+        <span>${esc(order.createdAt || '')}</span>
+      </div>
+      ${phoneText ? `<div><b>เบอร์โทร:</b> ${esc(phoneText)}</div>` : ''}
+      ${addrText ? `<div class="leading-snug"><b>ที่อยู่:</b> ${esc(addrText)}</div>` : ''}
+    </div>
+    <table class="w-full"><tbody>${items.map(item => `<tr class="border-b">
+      <td class="py-1 text-xs">${esc(item.name)} × ${Number(item.qty || 1)}
+        ${item.addons?.length ? `<div class="text-[11px]">+ ${esc(item.addons.join(', '))}</div>` : ''}
+        ${item.note ? `<div class="text-[11px]">หมายเหตุ: ${esc(item.note)}</div>` : ''}
+      </td><td class="text-right text-xs">฿${money(Number(item.price || 0) * Number(item.qty || 1))}</td>
+    </tr>`).join('')}</tbody></table>
+    ${Number(order.discount || 0) ? `<div class="flex justify-between text-xs"><span>ส่วนลด</span><span>-฿${money(order.discount)}</span></div>` : ''}
+    <div class="flex justify-between font-bold border-t pt-2"><span>ยอดสุทธิ</span><span>฿${money(order.total)}</span></div>
+    <div class="flex justify-between text-xs"><span>${order.payStatus === 'paid' ? 'ชำระแล้ว' : 'รอชำระ'}</span><span>${order.payMethod === 'qr' ? 'QR/โอน' : 'ชำระหน้าร้าน (เงินสด)'}</span></div>
+  </div>`;
+}
+
+function editReceiptCustomerModal(orderId) {
+  const snap = getSnapshot(orderId) || {};
+  const live = state.orders.find(o => o.id === orderId) || {};
+  const nameVal = live.customerName || snap.customerName || customerName || '';
+  const phoneVal = live.customerPhone || snap.customerPhone || customerPhone || '';
+  const addrVal = live.customerAddress || snap.customerAddress || customerAddress || '';
+
+  openModal(`<div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-3">
+    <div class="flex justify-between"><b>แก้ไขข้อมูลลูกค้าบนใบเสร็จ</b><button data-act="receipt" data-id="${esc(orderId)}">✕</button></div>
+    <div>
+      <label class="block text-xs mb-1">ชื่อผู้สั่ง</label>
+      <input id="editRcptName" value="${esc(nameVal)}" class="w-full border rounded-xl p-2 text-sm" placeholder="ชื่อ-นามสกุล">
+    </div>
+    <div>
+      <label class="block text-xs mb-1">เบอร์โทรศัพท์</label>
+      <input id="editRcptPhone" type="tel" value="${esc(phoneVal)}" class="w-full border rounded-xl p-2 text-sm" placeholder="เช่น 08x-xxx-xxxx">
+    </div>
+    <div>
+      <label class="block text-xs mb-1">ที่อยู่</label>
+      <textarea id="editRcptAddress" rows="2" class="w-full border rounded-xl p-2 text-sm" placeholder="บ้านเลขที่ ถนน ตำบล อำเภอ จังหวัด">${esc(addrVal)}</textarea>
+    </div>
+    <div class="flex gap-2">
+      <button data-act="receipt" data-id="${esc(orderId)}" class="flex-1 py-2.5 rounded-xl bg-slate-100 text-sm">ยกเลิก</button>
+      <button data-act="save-receipt-customer" data-id="${esc(orderId)}" class="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-semibold">บันทึก</button>
+    </div>
+  </div>`);
+}
+
+async function saveReceiptCustomerInfo(orderId) {
+  const name = (document.getElementById('editRcptName')?.value || '').trim();
+  const phone = (document.getElementById('editRcptPhone')?.value || '').trim();
+  const address = (document.getElementById('editRcptAddress')?.value || '').trim();
+  saveCustomerProfile({ name, phone, address });
+
+  const snap = getSnapshot(orderId);
+  if (snap?.customerToken) {
+    try {
+      const result = await postApi({
+        action: 'updateCustomerReceiptInfo',
+        orderId,
+        customerToken: snap.customerToken,
+        customerName: name || 'ลูกค้า',
+        customerPhone: phone,
+        customerAddress: address
+      }, 'กำลังอัปเดตข้อมูลใบเสร็จ...');
+      saveSnapshot({
+        ...snap,
+        ...(result.order || {}),
+        customerName: name || 'ลูกค้า',
+        customerPhone: phone,
+        customerAddress: address
+      });
+    } catch (error) {
+      toast(error.message || 'อัปเดตข้อมูลไม่สำเร็จ', 'error');
+      return;
+    }
+  } else if (snap) {
+    saveSnapshot({
+      ...snap,
+      customerName: name || 'ลูกค้า',
+      customerPhone: phone,
+      customerAddress: address
+    });
+  }
+
+  toast('อัปเดตข้อมูลบนใบเสร็จแล้ว', 'success');
+  openReceipt(orderId);
+}
+
 async function openReceipt(orderId) {
   clearCartState();
   let order = state.orders.find(item => item.id === orderId);
   const snap = getSnapshot(orderId);
   if (staffUnlocked && order?.items?.length) {
-    order = { ...order, ...snap };
+    order = {
+      ...snap,
+      ...order,
+      customerAddress: order.customerAddress || snap?.customerAddress || '',
+      customerPhone: order.customerPhone || snap?.customerPhone || ''
+    };
   } else if (snap?.items?.length) {
-    order = { ...snap, ...order };
+    order = {
+      ...snap,
+      ...order,
+      customerAddress: order?.customerAddress || snap.customerAddress || '',
+      customerPhone: order?.customerPhone || snap.customerPhone || ''
+    };
   } else {
     if (!snap?.customerToken) {
       toast('ไม่พบ token ของบิลนี้', 'error');
@@ -845,7 +1032,12 @@ async function openReceipt(orderId) {
         orderId,
         customerToken:snap.customerToken
       }, 'กำลังดึงข้อมูลใบเสร็จ...');
-      order = result.order;
+      order = {
+        ...snap,
+        ...(result.order || {}),
+        customerAddress: result.order?.customerAddress || snap.customerAddress || '',
+        customerPhone: result.order?.customerPhone || snap.customerPhone || ''
+      };
       saveSnapshot(order);
     } catch (error) {
       toast(error.message, 'error');
@@ -854,30 +1046,14 @@ async function openReceipt(orderId) {
   }
   if (!order) return;
 
-  const items = Array.isArray(order.items) ? order.items : [];
   const canSwitchToQr = !staffUnlocked && order.payStatus !== 'paid' && order.status !== 'picked_up' && order.payMethod !== 'qr';
-  const receipt = `<div class="space-y-3 text-slate-900">
-    <div class="text-center border-b pb-3">
-      <b class="text-lg">${esc(state.config.shopName || 'ร้านอาหาร')}</b>
-      ${state.config.shopAddress ? `<div class="text-xs">${esc(state.config.shopAddress)}</div>` : ''}
-      ${state.config.shopPhone ? `<div class="text-xs">${esc(state.config.shopPhone)}</div>` : ''}
-      <div class="text-xs font-semibold text-emerald-700">ใบเสร็จ • คิว ${esc(order.queueNo)}</div>
-    </div>
-    <div class="flex justify-between text-xs"><span>${esc(order.customerName || 'ลูกค้า')}</span><span>${esc(order.createdAt || '')}</span></div>
-    <table class="w-full"><tbody>${items.map(item => `<tr class="border-b">
-      <td class="py-1 text-xs">${esc(item.name)} × ${Number(item.qty || 1)}
-        ${item.addons?.length ? `<div class="text-[11px]">+ ${esc(item.addons.join(', '))}</div>` : ''}
-        ${item.note ? `<div class="text-[11px]">หมายเหตุ: ${esc(item.note)}</div>` : ''}
-      </td><td class="text-right text-xs">฿${money(Number(item.price || 0) * Number(item.qty || 1))}</td>
-    </tr>`).join('')}</tbody></table>
-    ${Number(order.discount || 0) ? `<div class="flex justify-between text-xs"><span>ส่วนลด</span><span>-฿${money(order.discount)}</span></div>` : ''}
-    <div class="flex justify-between font-bold border-t pt-2"><span>ยอดสุทธิ</span><span>฿${money(order.total)}</span></div>
-    <div class="flex justify-between text-xs"><span>${order.payStatus === 'paid' ? 'ชำระแล้ว' : 'รอชำระ'}</span><span>${order.payMethod === 'qr' ? 'QR/โอน' : 'ชำระหน้าร้าน (เงินสด)'}</span></div>
-  </div>`;
+  const canEditCustomer = Boolean(!staffUnlocked && snap?.customerToken);
+  const receipt = renderReceiptHtml(order);
 
   document.getElementById('receiptPrintArea').innerHTML = receipt;
   openModal(`<div class="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4">
-    ${receipt}
+    <div id="receiptPreviewBox">${receipt}</div>
+    ${canEditCustomer ? `<button data-act="edit-receipt-customer" data-id="${esc(order.id)}" class="w-full py-2 rounded-xl bg-slate-100 border border-slate-200 text-slate-800 text-xs font-semibold">✏️ กรอก / แก้ไขชื่อ ที่อยู่ เบอร์โทรบนใบเสร็จ</button>` : ''}
     <div class="flex gap-2">
       <button data-act="print" class="flex-1 py-2 rounded-xl bg-emerald-600 text-white text-sm">พิมพ์ใบเสร็จ</button>
       <button data-act="print-thermal" class="py-2 px-3 rounded-xl bg-slate-800 text-white text-xs">80mm</button>
@@ -918,6 +1094,10 @@ function staffView() {
           <div><b class="text-lg">${esc(order.queueNo)}</b> <span class="text-xs">${esc(order.customerName || '')}</span></div>
           <span class="text-xs">${order.payStatus === 'paid' ? 'ชำระแล้ว' : 'ยังไม่ชำระ'}</span>
         </div>
+        ${(order.customerPhone || order.customerAddress) ? `<div class="text-[11px] text-slate-600 bg-slate-50 p-2 rounded-lg space-y-0.5">
+          ${order.customerPhone ? `<div>โทร: ${esc(order.customerPhone)}</div>` : ''}
+          ${order.customerAddress ? `<div>ที่อยู่: ${esc(order.customerAddress)}</div>` : ''}
+        </div>` : ''}
         <div class="space-y-1">${(order.items || []).map(item => `<div class="text-xs">
           ${esc(item.name)} × ${Number(item.qty || 1)}
           ${item.spicy ? ` • ${esc(item.spicy)}` : ''}
@@ -964,10 +1144,14 @@ function posCartPanelHtml() {
   const subtotal = posCart.reduce((s,x) => s + Number(x.price || 0) * Number(x.qty || 1), 0);
   const net = Math.max(0, Math.round(subtotal - Number(posDiscount || 0)));
   const currentName = document.getElementById('posName')?.value ?? '';
+  const currentPhone = document.getElementById('posPhone')?.value ?? '';
+  const currentAddress = document.getElementById('posAddress')?.value ?? '';
 
   return `
     <h2 class="font-bold">บิล POS (รับกลับบ้าน)</h2>
     <input id="posName" value="${esc(currentName)}" class="w-full border rounded p-2 text-xs" placeholder="ชื่อลูกค้า (ถ้ามี)">
+    <input id="posPhone" type="tel" value="${esc(currentPhone)}" class="w-full border rounded p-2 text-xs" placeholder="เบอร์โทรลูกค้า (ถ้ามี)">
+    <input id="posAddress" value="${esc(currentAddress)}" class="w-full border rounded p-2 text-xs" placeholder="ที่อยู่ลูกค้าสำหรับใบเสร็จ (ถ้ามี)">
     <div class="space-y-2 max-h-64 overflow-y-auto">${posCart.map((item,i)=>`<div class="flex justify-between text-xs border-b py-2 gap-2">
       <span>${esc(item.name)} × ${item.qty}</span>
       <div class="flex gap-1 items-center">
@@ -1016,11 +1200,14 @@ async function submitPos(payMethod) {
   if (!posCart.length) return;
   const discount = Math.max(0, Math.round(Number(document.getElementById('posDiscount')?.value || 0)));
   const name = (document.getElementById('posName')?.value || '').trim() || 'ลูกค้าหน้าร้าน';
+  const phone = (document.getElementById('posPhone')?.value || '').trim();
+  const address = (document.getElementById('posAddress')?.value || '').trim();
 
   try {
     const result = await staffCommand('createPosOrder', {
       order: {
-        customerName:name, orderType:'pickup', tableNo:'',
+        customerName:name, customerPhone:phone, customerAddress:address,
+        orderType:'pickup', tableNo:'',
         items:posCart, discount, payMethod, payStatus:'paid'
       }
     }, 'กำลังเปิดบิล POS...');
@@ -1225,6 +1412,8 @@ document.addEventListener('click', async event => {
     if (action === 'customize') return customizeModal(id);
     if (action === 'checkout') return checkoutModal();
     if (action === 'receipt') return openReceipt(id);
+    if (action === 'edit-receipt-customer') return editReceiptCustomerModal(id);
+    if (action === 'save-receipt-customer') return saveReceiptCustomerInfo(id);
     if (action === 'qr') {
       const order = state.orders.find(o=>o.id===id) || getSnapshot(id);
       return openQr(order);
@@ -1290,14 +1479,25 @@ document.addEventListener('click', async event => {
       closeModal(); render(); if(cart.length) checkoutModal(); return;
     }
     if (action === 'save-customer-info') {
-      customerName=(document.getElementById('customerNameInput')?.value||'').trim();
-      closeModal(); return render();
+      saveCustomerProfile({
+        name: document.getElementById('customerNameInput')?.value || '',
+        phone: document.getElementById('customerPhoneInput')?.value || '',
+        address: document.getElementById('customerAddressInput')?.value || ''
+      });
+      closeModal();
+      toast('บันทึกข้อมูลลูกค้าแล้ว', 'success');
+      return render();
     }
     if (action === 'submit-customer-order') {
       if (isSubmittingOrder) return;
-      const name=(document.getElementById('checkoutName')?.value||'').trim()||'ลูกค้า';
+      const rawName=(document.getElementById('checkoutName')?.value||'').trim();
+      const phone=(document.getElementById('checkoutPhone')?.value||'').trim();
+      const address=(document.getElementById('checkoutAddress')?.value||'').trim();
       const pay=document.getElementById('checkoutPay')?.value||'qr';
       if (!cart.length) return toast('ตะกร้าว่าง','warn');
+
+      saveCustomerProfile({ name: rawName, phone, address });
+      const submitName = rawName || 'ลูกค้า';
 
       isSubmittingOrder = true;
       closeModal();
@@ -1309,13 +1509,25 @@ document.addEventListener('click', async event => {
       try {
         const result=await postApi({
           action:'createOrder',
-          order:{ customerName:name, orderType:'pickup', tableNo:'', items:cart, payMethod:pay }
+          order:{
+            customerName: submitName,
+            customerPhone: phone,
+            customerAddress: address,
+            orderType:'pickup',
+            tableNo:'',
+            items:cart,
+            payMethod:pay
+          }
         });
-        customerName=name==='ลูกค้า'?'':name;
         clearCartState();
         render();
         if (result.order) {
-          saveSnapshot(result.order);
+          saveSnapshot({
+            ...result.order,
+            customerName: result.order.customerName || submitName,
+            customerPhone: result.order.customerPhone || phone,
+            customerAddress: result.order.customerAddress || address
+          });
           if (pay==='qr') {
             openQr(result.order);
           } else {
